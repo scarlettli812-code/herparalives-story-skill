@@ -38,3 +38,9 @@ node "$STUDIO/scripts/manuscript.mjs" work/rain/story.json AAA,BBB work/rain/rea
 新稿放在被忽略的 `work/` 下。将示例命令的路径替换为新作品目录，把 `editorial.mode` 设为 `original`，填入自己的章节计划和情节证据。详见[创作与复读](skills/herparalives-story-studio/references/replay.md)、[读量与用例格式](skills/herparalives-story-studio/references/reading.md)、[站点核对](docs/site.md)、[变更记录](CHANGELOG.md)。
 
 工作流只用仓库自造的小样。小说全文、个人素材、生成页和审读结果留在仓库外。仓库分支的变化不会更新已安装的副本，也不会向主站发布内容。
+
+### 在 Chrome 中检查窄屏
+
+GitHub Actions 还会用无头 Chrome 在 375×812 与 1280×900 两个视口运行自造小样，检查最大字号、长回响、多段间隔、横向溢出、选项、回望、回退、改选恢复和手动续读。视口检查不能替代真实手机的触控和文件打开测试。装有 Chrome 时，本地运行 `node tools/browser-smoke.mjs`。默认程序名 google-chrome，其他安装位置可通过 CHROME_BIN 指向 Chrome 可执行文件。
+
+私稿也可以在本地用相同方法检查，如 `node tools/browser-smoke.mjs work/rain/story.json AAA work/rain/chronology.json work/rain/routes.json`。替换成完整按键和相应数据。工具从 JSON 重建本地临时页面，不加载外来的 HTML，不上传作品。

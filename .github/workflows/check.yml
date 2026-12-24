@@ -19,3 +19,5 @@ jobs:
       - run: node --test
       - name: Export and replay independent sample
         run: bash tools/smoke.sh
+      - name: Check mobile and desktop reader in Chrome
+        run: node tools/browser-smoke.mjs
