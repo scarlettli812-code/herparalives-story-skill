@@ -28,13 +28,15 @@ description: 为 HerParaLives（她的平行人生）故事馆从零创作全新
 
 开写前从 [页面约定](references/site.md) 了解可实现的选择、章节和回望，按 [正文篇幅](references/reading.md) 为单条人生预留空间。创建独立故事 ID，保留草稿状态，未经授权不发布或修改网站。单独记录逐章计划，先写文学正文。完稿时以 story.json 生成同一版本的试读页和网站数据。
 
+模型和作者负责创作，脚本负责检查与导出。每条关键分歧按 [改选与复读](references/replay.md) 写清已改变的事实、谁知道、何时兑现、何时能汇合。锁住全部前情只改最后一步，分别读标题、首屏与收尾。逐组念按钮，删去不可能当面说的总结。
+
 把 [逐场复读](references/desk.md) 与 [路线核对](references/qa.md) 留在后台。原创使用 tests.json 的 editorial.mode = original，plan 写逐章预定体量，pivots、proof 和必要的 promises 从真实故事填入。新作无需任何旧版文件。用当前目录为 STUDIO、Node 18+，在作品工作区执行以下命令，输出到新目录。
 
 ```sh
 node "$STUDIO/scripts/story.mjs" story.json --test tests.json --review --out release --ts
 ```
 
-读输出中的最短线、相反主线、关键转折和终局，修复再交付 play.html 与故事数据。交给技术人员时可另附导出的故事模块、用例和接入说明。不能执行脚本时，仍写出完整故事与可用数据，说明未验证的环节。离线试玩有独立排版，无账号、支付和云存档。只读 JSON，不执行来源不明的代码。
+若提供日期与预设，追加 --timeline chronology.json 和 --routes routes.json。完整验收要求没有多重匹配和兜底误入。核查编辑复读清单，读完最短线与两条相反主线，分章比较最短和最长，尤其重读后两章。修复后交付 play.html、手机顺读 TXT 和故事数据。用 manuscript.mjs 生成一条或多条走完的路线，标清范围。将界面模拟和真机试玩分开说明。交给技术人员时可另附导出的故事模块、用例和接入说明。不能执行脚本时，仍写出完整故事与可用数据，说明未验证的环节。离线试玩有独立排版，无账号、支付和云存档。只读 JSON，不执行来源不明的代码。
 
 ## 只有明确提出时才做的其他任务
 
