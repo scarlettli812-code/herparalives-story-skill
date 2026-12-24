@@ -1,0 +1,101 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>她的平行人生 · 试读</title>
+<style>
+:root{--ink:#183d36;--teal:#236254;--accent:#965031;--line:#c9d8cf;--faint:#516962;--book:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",serif}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);font:17px/1.92 -apple-system,"PingFang SC","Microsoft Yahei",sans-serif;background:linear-gradient(162deg,#dcece5 0,transparent 29rem),#fcfaf4;min-height:100vh;overflow-wrap:anywhere}main{max-width:748px;width:90%;margin:auto;padding:24px 0 60px}
+nav,footer{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--faint);padding:14px 0}
+nav{border-bottom:1px solid var(--teal);font-family:Georgia,serif;letter-spacing:1.8px}footer{border-top:1px solid var(--line);margin-top:24px}
+h1,h2{font-family:var(--book);line-height:1.48;margin:10px 0 22px}h1{font-size:clamp(29px,5vw,40px)}h2{font-size:clamp(19px,3vw,23px);margin:16px 0}
+p{white-space:pre-wrap;margin:.75em 0}.label{color:var(--accent);font:600 14px/1.65 sans-serif;letter-spacing:.8px;margin-top:24px}.muted{font-size:14px;color:var(--faint)}.echo{border-left:2px solid #80a998;padding-left:15px;color:#36584f;font-size:16px}.note{padding:18px 22px;margin-top:20px;background:#e9f1e9;border-radius:6px}.note .label:first-child{margin-top:0}.note p:last-child{margin-bottom:0}.body{font-family:var(--book);font-size:1.08em}.big{font-size:1.25em;font-family:var(--book);font-weight:bold}
+button{font:inherit;color:inherit;text-align:left;background:#fffdfa;border:1px solid var(--line);border-radius:10px;padding:14px 18px;display:block;width:100%;margin:10px 0;cursor:pointer;line-height:1.65}
+button:hover{background:#e1efe8;border-color:var(--teal)}button:focus-visible{outline:3px solid #b36735;outline-offset:3px}.primary{margin-top:22px;background:var(--teal);color:#fff;border:none;text-align:center}.primary:hover{background:#184b41}
+.min{background:none;padding:6px 3px;border:0;text-decoration:underline;text-underline-offset:5px;display:inline;width:auto;font-size:14px;margin:0 14px 0 0}
+details{padding:14px 0;font-size:15px}summary{cursor:pointer;color:var(--teal)}.meter{display:flex;gap:10px;flex-wrap:wrap;padding:10px 0}.meter span{font-size:14px;padding:3px 10px;background:#e7efe7;border-radius:20px}
+#view:focus{outline:0}.opt{display:flex;gap:14px}.opt b{color:var(--accent);font:italic 20px/1.4 Georgia,serif}.tools{text-align:left;margin-top:17px}
+@media(max-width:490px){body{font-size:16px}main{padding-top:6px}button{padding:12px 13px}.note{padding:15px}nav{font-size:11px}}
+</style></head><body><main><nav><b>HERPARALIVES</b><span id="status"></span></nav>
+<div id="view" tabindex="-1" aria-live="polite"><noscript>请在支持 JavaScript 的浏览器中打开这份离线试读。</noscript></div>
+<div class="tools" id="tools"></div><footer><span>她的平行人生　·　离线试读</span><span id="path"></span></footer></main>
+<script>
+'use strict';
+/*ENGINE*/
+const s=/*DATA*/;
+const r=engine(s),labels=r.labels;
+let path='',mode='card';
+const $=id=>document.getElementById(id),view=$('view');
+function el(tag,text,cls='',parent=view){
+ const x=document.createElement(tag);x.className=cls;x.textContent=text??'';parent.append(x);return x;
+}
+const p=(text,cls='',parent=view)=>el('p',text,cls,parent);
+function btn(text,fn,cls='primary',parent=view){
+ const x=el('button',text,cls,parent);x.type='button';x.onclick=fn;return x;
+}
+function goto(next){mode=next;draw()}
+function section(title,lines,parent=view){
+ if(!lines?.length)return;
+ p(title,'label',parent);for(const str of lines)p(str,'',parent);
+}
+function draw(){
+ const v=r.read(path),last=v.history.at(-1),c=s.card,person=s.person??{};
+ view.replaceChildren();$('tools').replaceChildren();
+ $('path').textContent=path?'本局　'+path:'';
+ $('status').textContent=c.tagline;
+ const head=(cap,title)=>{p(cap,'label');el('h1',title)};
+ const meters=()=>{const d=el('div','','meter');for(const key of Object.keys(labels))el('span',labels[key]+' '+v.totals[key],'',d);p('数字记录'+c.name+'的处境变化，不评判你的选择。','muted')};
+ if(mode==='card'){
+  head(c.theme,c.tagline);
+  p([c.name,person.ageRange,person.occupation,person.state??person.stage].filter(Boolean).join('　·　'));
+  p(c.question,'big');p('约 '+c.minutes+' 分钟　·　情绪强度 '+c.intensity,'muted');
+  btn('认识'+c.name+'　→',()=>goto('open'));
+ }else if(mode==='open'){
+  head('故事开始之前',c.name);
+  p((s.inspiredBy?'灵感来自 '+s.inspiredBy.person+' · '+s.inspiredBy.note:'原创虚构人物')+(s.aiAssisted?'　·　AI 辅助创作':''),'muted');
+  if(s.disclaimer?.text)p(s.disclaimer.text,'muted');
+  p(s.situation.who,'body');section('她想要什么',[s.situation.wants]);section('手里的资源',s.situation.resources);section('现实的限制',s.situation.constraints);
+  btn('走进这段人生　→',()=>goto('read'));
+ }else if(mode==='read'){
+  const f=v.f;
+  head('第 '+(f.ch+1)+' 章　/　共 '+s.chapters.length+' 章',f.chapter.title);
+  v.echo.forEach(t=>p(t,'echo'));f.scenes.forEach(t=>p(t,'body'));
+  el('h2',f.prompt);
+  f.options.forEach((o,i)=>{const k='ABCD'[i];const b=btn('',()=>{path+=k;goto('result')},'opt');el('b',k,'',b);el('span',o.text,'',b)});
+ }else if(mode==='result'){
+  const o=last.o;
+  head('第 '+(last.f.ch+1)+' 章　·　'+last.f.chapter.title,o.text);
+  const changes=Object.entries(o.deltas??{}).filter(([,n])=>n).map(([d,n])=>labels[d]+' +'+n);
+
+  p(o.reason,'body');if(o.outcome&&o.outcome!==o.reason)p(o.outcome,'body');
+  const card=el('details','','note');el('summary','看看这次选择的影响','',card);
+  p(labels[o.dimension]+(o.direction==='up'?' ↑':' ↓')+(changes.length?'　'+changes.join('　'):''),'muted',card);
+  for(const [title,val] of [['获得',o.gain],['代价',o.cost],['仍然未知',o.unknown]])section(title,[val??'—'],card);
+  btn(last.recap?'本章回望　→':'继续　→',()=>goto(last.recap?'chapter':'read'));
+ }else if(mode==='chapter'){
+  head('章末回望　·　第 '+(last.f.ch+1)+' 章',last.f.chapter.title);meters();
+  p(last.recap,'body');p('本章碎片　·　'+labels[last.fragment],'label');
+  btn(v.end?'走向结局　→':'翻开下一章　→',()=>goto(v.end?'end':'read'));
+ }else if(mode==='end'){
+  const e=v.end,a=e.analysis;
+  head('这一段人生',e.title);p(e.text,'body');meters();
+  section('反复保护的',a?.protected);section('曾经放下的',a?.givenUp);
+  if(e.losses?.length){section('这条路的代价',e.losses);section('还没解决的',e.unresolved)}
+  for(const turn of a?.turningPoints??[]){
+   const picked=v.history.find(h=>h.o.id===turn.choiceId);
+   if(picked)section(picked.o.text,[turn.note]);
+  }
+  const detail=el('details');el('summary','展开本局的 '+path.length+' 次选择','',detail);
+  v.history.forEach((h,i)=>p((i+1)+'　'+h.o.text,'',detail));
+  p(s.closingQuestion,'note');btn('听听最后的回望　→',()=>goto('coach'));
+ }else if(mode==='coach'){
+  head('Life Coach','把这一局留给自己');
+  for(const [t,x] of r.mirror(v.end)){p(t,'label');p(x,'body')}
+  btn('再走一次　↻',()=>{path='';goto('card')});
+ }
+ if(path)btn('改选上一次',()=>{path=path.slice(0,-1);goto('read')},'min',$('tools'));
+ if(mode==='coach')btn('回看结局',()=>goto('end'),'min',$('tools'));
+ if(mode!=='card')btn('回到封面',()=>{path='';goto('card')},'min',$('tools'));
+ view.focus({preventScroll:true});window.scrollTo(0,0);
+}
+document.title=s.card.tagline+' · 她的平行人生';draw();
+</script></body></html>
