@@ -132,11 +132,11 @@ function checkProse(r,ends,flag,block){
 function proof(c,a,r,fail){
  ensure(Array.isArray(c.proof??[]),c.name+' proof 应为数组');
  for(const b of c.proof??[]){
-  keys(b,'step part has not min',c.name+' proof');
-  const terminal=['ending','mirror'].includes(b.part);
+  keys(b,'step part has not min order once',c.name+' proof');
+  const terminal=['ending','mirror','story'].includes(b.part);
   ensure(terminal?b.step===undefined:pos(b.step)&&b.step<=a.parts.length,c.name+' 检查 proof 的 step');
-  const field=terminal?(b.part==='ending'?[a.v.end.text]:r.mirror(a.v.end).map(x=>x[1])):a.parts[b.step-1][b.part];
-  ensure(['scene','main','after','recap','choices','ending','mirror'].includes(b.part)&&Array.isArray(field)&&field.length,c.name+' 缺少指定文字区域 '+b.part);
+  const field=b.part==='story'?[...a.parts.flatMap(p=>[...p.scene,...p.after]),a.v.end.text]:terminal?(b.part==='ending'?[a.v.end.text]:r.mirror(a.v.end).map(x=>x[1])):a.parts[b.step-1][b.part];
+  ensure(['scene','main','after','recap','choices','ending','mirror','story'].includes(b.part)&&Array.isArray(field)&&field.length,c.name+' 缺少指定文字区域 '+b.part);
   const tag=c.name+' '+(b.step??'')+' '+b.part;
   for(const k of ['has','not']){
    ensure(Array.isArray(b[k]??[])&&(b[k]??[]).every(str),tag+' 短语需用数组');
@@ -144,11 +144,28 @@ function proof(c,a,r,fail){
     if(field.some(t=>t.includes(x))!==(k==='has'))fail(tag+(k==='has'?' 缺少 ':' 串入 ')+x);
    }
   }
+  if(b.order!==undefined){
+   ensure(Array.isArray(b.order)&&b.order.length>=2&&b.order.every(str),tag+' order 至少两个非空短语');
+   const prose=field.join('\n');
+   let from=0;
+   for(const token of b.order){
+    const at=prose.indexOf(token,from);
+    if(at<0){fail(tag+' 事件缺失或次序错误「'+token+'」');break}
+    from=at+token.length;
+   }
+  }
+  if(b.once!==undefined){
+   ensure(Array.isArray(b.once)&&b.once.length&&b.once.every(str),tag+' once 需要非空短语数组');
+   for(const token of b.once){
+    const hits=field.reduce((n,text)=>n+text.split(token).length-1,0);
+    if(hits!==1)fail(tag+'「'+token+'」应只出现一次，实际 '+hits+' 次');
+   }
+  }
   if(b.min!==undefined){
    ensure(pos(b.min)&&['scene','main','after','ending'].includes(b.part),tag+' min 限正文正整数');
    if(size(field)<b.min)fail(tag+' 仅 '+size(field)+'，预设至少 '+b.min);
   }
-  ensure(b.min||b.has?.length||b.not?.length,tag+' 需要证据');
+  ensure(b.min||b.has?.length||b.not?.length||b.order?.length||b.once?.length,tag+' 需要证据');
  }
 }
 // Compare only text from playable story blocks. IDs, menu copy and score

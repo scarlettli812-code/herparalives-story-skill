@@ -58,7 +58,7 @@ export function replayChecks({s,r,g,meta,flag}){
   results.push('- '+c.id+'　'+[...coaches[i]].map(x=>r.labels[x]+(c.coach[x]?'':'（通用）')).join('、'));
   for(const key of Object.keys(c.coach))if(!coaches[i].has(key))flag(c.id+' 章末无法触发 '+key);
  });
- if(options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值。');
+ if(options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值');
  if(meta.when){
   const missing=r.nodes.filter(f=>!Object.hasOwn(meta.when,f.id));
   if(missing.length)flag('时间表未覆盖 '+missing.map(f=>f.id).join('、')+'，使用章名');

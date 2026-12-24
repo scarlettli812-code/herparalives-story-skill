@@ -135,3 +135,11 @@ test('save limits and compressed long graph',t=>{
  assert.match(make(7).log,/40 次选择上限/);
  assert.match(fixture(t,s=>s.id='a'.repeat(101)).log,/故事 ID 最长/);
 });
+test('prose proof detects inverted or repeated events even if all phrases are present',t=>{
+ const sequence=['第一颗雨点','解下话筒','磁带转到了头'];
+ const check=(order,once)=>fixture(t,(s,c)=>c.cases[0].proof.push({part:'story',order,once}));
+ const accepted=check(sequence,['解下话筒']);assert(accepted.ok,accepted.log);
+ assert.match(check([...sequence].reverse(),['解下话筒']).log,/次序错误/);
+ assert.match(check(sequence,['她']).log,/应只出现一次/);
+ assert.match(check(sequence,['架到梁上去']).log,/实际 0 次/);
+});
