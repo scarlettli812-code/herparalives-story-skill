@@ -210,11 +210,12 @@ function explore(s,t,r,review) {
  if([...lengths].some(x=>x>40))(review?fail:warn)('超过主站存档的 40 次选择上限');
  if(questions.size===1&&groups.size>1)warn('各结局的最终问题相同');
  let last=0;
- const finals=new Map();
+ const finals=new Map(),finalChoiceConflicts=new Set();
  for(const i of [...order].reverse())for(const v of layers[i].values()){
   for(const kid of v.kids)for(const id of kid.ends)v.ends.add(id);
   if(v.kids.length>1&&v.kids.every(x=>!x.kids.length)){
    const ids=[...v.ends].sort();
+   if(ids.length<v.kids.length)finalChoiceConflicts.add(nodes[i].id+'，前情 '+v.path);
    for(const prev of v.previous.size?v.previous:['起点']){
     const label=prev+' → '+nodes[i].id;
     if(!finals.has(label))finals.set(label,new Map());
@@ -225,7 +226,7 @@ function explore(s,t,r,review) {
  }
  if(root.ends.size===1)warn('所有路线进入同一结局，请审阅结尾前的差异');
  else if(last<Math.min(...lengths)-1)warn('主结局最迟在第 '+last+' 题已确定，请查看后续重要决定如何兑现');
- return {finals,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
+ return {finals,finalChoiceConflicts,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
 }
 function trace(path,r){
  check(str(path)&&/^[A-D]+$/.test(path),'path 用连续大写 ABCD 表示选项位置');

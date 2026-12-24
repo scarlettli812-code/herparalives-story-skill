@@ -41,6 +41,6 @@ node "$STUDIO/scripts/manuscript.mjs" work/rain/story.json AAA,BBB work/rain/rea
 
 ### 在 Chrome 中检查窄屏
 
-GitHub Actions 还会用无头 Chrome 在 375×812 与 1280×900 两个视口运行自造小样，检查最大字号、长回响、多段间隔、横向溢出、选项、回望、回退、改选恢复和手动续读。视口检查不能替代真实手机的触控和文件打开测试。装有 Chrome 时，本地运行 `node tools/browser-smoke.mjs`。默认程序名 google-chrome，其他安装位置可通过 CHROME_BIN 指向 Chrome 可执行文件。
+GitHub Actions 还会用无头 Chrome 在 375×812 与 1280×900 两个视口运行自造小样，检查最大字号、长回响、多段间隔、横向溢出、选项、回望、回退、改选恢复、自动续读及手动续读。视口检查不能替代真实手机的触控和文件打开测试。装有 Chrome 时，本地运行 `node tools/browser-smoke.mjs`。默认程序名 google-chrome，其他安装位置可通过 CHROME_BIN 指向 Chrome 可执行文件。
 
 私稿也可以在本地用相同方法检查，如 `node tools/browser-smoke.mjs work/rain/story.json AAA work/rain/chronology.json work/rain/routes.json`。替换成完整按键和相应数据。工具从 JSON 重建本地临时页面，不加载外来的 HTML，不上传作品。

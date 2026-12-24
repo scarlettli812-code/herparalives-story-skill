@@ -51,13 +51,40 @@ function record(map,key,value){
  if(!map.has(key))map.set(key,new Set());
  map.get(key).add(value);
 }
-export function replayChecks({s,r,g,meta,flag}){
+export function replayChecks({s,r,g,meta,flag,fail,strictOriginal=false}){
+ const block=strictOriginal&&fail?fail:flag;
  const coaches=reachableCoaches(s,r,g.order), copies=new Map(), options=r.nodes.flatMap(f=>f.options);
  const results=['### 复玩与章末','','章末按实际可达的维度序列推算。并列时取本章最后一次选择。',''];
  s.chapters.forEach((c,i)=>{
   results.push('- '+c.id+'　'+[...coaches[i]].map(x=>r.labels[x]+(c.coach[x]?'':'（通用）')).join('、'));
   for(const key of Object.keys(c.coach))if(!coaches[i].has(key))flag(c.id+' 章末无法触发 '+key);
+  const missing=[...coaches[i]].filter(x=>!c.coach[x]);
+  if(missing.length)block(c.id+' 章末缺少可达维度回望：'+missing.join('、'));
  });
+ const flagChapters=new Map(), usedFlags=new Set(), choiceChapter=new Map();
+ for(const f of r.nodes){
+  for(const e of f.echoes??[])usedFlags.add(e.ifFlag);
+  for(const o of f.options){
+   choiceChapter.set(o.id,f.ch);
+   for(const x of o.sets??[]){
+    if(!flagChapters.has(x))flagChapters.set(x,new Set());
+    flagChapters.get(x).add(f.ch);
+   }
+  }
+ }
+ for(const e of s.endings)for(const x of e.requires??[])usedFlags.add(x);
+ const deadFlags=[...flagChapters.keys()].filter(x=>!usedFlags.has(x));
+ if(deadFlags.length)block('存在未被引用的死标记（未进入回响或结局）：'+deadFlags.join('、'));
+ const lastCh=s.chapters.length-1;
+ const reachableFormal=[...g.groups.values()].map(x=>x.e).filter(e=>!e.fallback);
+ if(lastCh>=1){
+  const hasEarlyEndingFlag=reachableFormal.some(e=>(e.requires??[]).some(x=>[...(flagChapters.get(x)??[])].some(ch=>ch<lastCh)));
+  if(!hasEarlyEndingFlag)block('全部正式结局仅由最后一章决定，前中章关键选择未进入结局判定');
+  if(s.chapters.length>=4){
+   const hasEarlyTP=reachableFormal.some(e=>(e.analysis?.turningPoints??[]).some(tp=>(choiceChapter.get(tp.choiceId)??lastCh)<lastCh));
+   if(!hasEarlyTP)block('终局回望只引用末章选择，缺少前中章行动呼应');
+  }
+ }
  if(options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值');
  if(meta.when){
   const missing=r.nodes.filter(f=>!Object.hasOwn(meta.when,f.id));
@@ -77,6 +104,7 @@ export function replayChecks({s,r,g,meta,flag}){
  for(const [line,group] of copies)if(group.size>1)duplicates.set([...group].join('、'),line.slice(0,16));
  for(const [group,first] of duplicates)flag('长段复用 '+group+'「'+first+'…」核实共享条件');
  const ends=new Map(s.endings.map(e=>[e.id,e]));
+ for(const location of g.finalChoiceConflicts??[])block('末次改选仍命中同一结局：'+location);
  results.push('','按相同前情可切换的末次决定核对。第一屏指首段前 60 个字，收束指尾段最后 60 个字。','');
  for(const [key,groups] of g.finals)for(const ids of groups.values()){
   const items=ids.map(id=>ends.get(id));
@@ -86,6 +114,19 @@ export function replayChecks({s,r,g,meta,flag}){
    const groups=new Map();
    for(const e of items)record(groups,clean(field(e)),e.id);
    for(const group of groups.values())if(group.size>1)flag(key+' 末次改选共用'+label+' '+[...group].join('、'));
+  }
+  for(let a=0;a<items.length;a++){
+   const pa=paragraphs(items[a].text).map(clean).filter(Boolean);
+   const setA=new Set(pa);
+   for(let b=a+1;b<items.length;b++){
+    const pb=paragraphs(items[b].text).map(clean).filter(Boolean);
+    const shared=new Set(pb.filter(x=>setA.has(x))).size;
+    const denom=Math.max(pa.length,pb.length);
+    if(clean(r.mirror(items[a]).map(x=>x[1]).join(''))===clean(r.mirror(items[b]).map(x=>x[1]).join('')))block(key+' 末次改选共用终局回望 '+items[a].id+' / '+items[b].id);
+    if(clean(items[a].text)===clean(items[b].text)||(shared>=2&&denom>0&&shared/denom>=0.5)){
+     block(key+' 末次改选结局正文重合过高 '+items[a].id+' / '+items[b].id+'（共用 '+shared+'/'+denom+' 段），避免只换首尾两段');
+    }
+   }
   }
  }
  return results.concat('');

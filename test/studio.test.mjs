@@ -143,3 +143,83 @@ test('prose proof detects inverted or repeated events even if all phrases are pr
  assert.match(check(sequence,['她']).log,/应只出现一次/);
  assert.match(check(sequence,['架到梁上去']).log,/实际 0 次/);
 });
+
+test('strict original blocks missing coach dims, dead flags, last-chapter-only endings, and copied sibling endings',t=>{
+ const makeOrig=mutate=>fixture(t,(s,c,d,n)=>{
+  c.editorial.mode='original';
+  s.chapters[0].coach={achievement:'先往高处听。',relationship:'先看棚里人。'};
+  s.chapters[1].coach={stability:'再垫一层。',freedom:'留着原声。',relationship:'先问过再录。',self:'先停一下。'};
+  s.chapters[2].coach={stability:'收进袋子。',relationship:'一起回听。'};
+  s.chapters[2].forks[0].echoes.push(
+   {ifFlag:'lift',text:'布角还搭在罩子上。'},
+   {ifFlag:'stay',text:'耳朵还嗡嗡响。'},
+   {ifFlag:'ask',text:'蔡叔笑着点了点头。'},
+   {ifFlag:'mute',text:'带子中间静了一拍。'}
+  );
+  s.endings=[
+   {...s.endings[0],id:'box_roof',requires:['roof','wrap'],text:'第一段雨停了。\n\n第二段屋檐滴水。\n\n第三段她收好磁带。'},
+   {...s.endings[0],id:'box_crowd',requires:['crowd','wrap'],text:'第一段凳子排齐了。\n\n第二段老蔡关了灯。\n\n第三段她在袋上写日期。'},
+   {...s.endings[1],id:'ear_roof',requires:['roof','play'],text:'第一段梁上还在滴水。\n\n第二段老蔡戴反耳机。\n\n第三段两人听完闷雷。'},
+   {...s.endings[1],id:'ear_crowd',requires:['crowd','play'],text:'第一段红胶布还粘着。\n\n第二段老蔡听见台步。\n\n第三段棚子空了下来。'},
+   s.endings.at(-1)
+  ];
+  for(const e of s.endings.slice(0,-1)){
+   const early=e.requires[0];e.analysis=structuredClone(e.analysis);
+   e.analysis.turningPoints.unshift({choiceId:early,note:early==='roof'?'她把话筒举上梁。':'她把话筒留在凳下。'});
+   e.analysis.mirror.pattern+=(early==='roof'?'从梁上开始。':'从凳下开始。');
+  }
+  c.cases=[
+   {name:'梁上',path:'AAA',ending:'box_roof',proof:[{step:1,part:'after',has:['扶住梯子']},{step:2,part:'main',has:['话筒罩'],not:['咳嗽']},{part:'ending',has:['屋檐滴水']}]},
+   {name:'凳子',path:'BAA',ending:'box_crowd',proof:[{step:2,part:'main',has:['咳嗽'],not:['话筒罩']},{part:'ending',has:['凳子排齐']}]},
+   {name:'回放',path:'AAB',ending:'ear_roof'},
+   {name:'等雨',path:'BBB',ending:'ear_crowd'}
+  ];
+  c.pairs=[['梁上','凳子'],['梁上','回放']];
+  mutate(s,c,d,n);
+ });
+ const clean=makeOrig(()=>{});
+ assert(clean.ok,clean.log);
+ const missCoach=makeOrig(s=>{delete s.chapters[0].coach.achievement});
+ assert(!missCoach.ok);assert.match(missCoach.log,/章末缺少可达维度回望/);
+ const noEarlyProof=makeOrig((s,c)=>{c.cases[0].proof=c.cases[0].proof.filter(p=>p.part!=='ending')});
+ assert(!noEarlyProof.ok);assert.match(noEarlyProof.log,/原创需至少一组前中章单题改选/);
+ const deadFlag=makeOrig(s=>{s.chapters[0].forks[0].options[0].sets.push('unused_flag')});
+ assert(!deadFlag.ok);assert.match(deadFlag.log,/存在未被引用的死标记.*unused_flag/);
+ const lateOnly=makeOrig((s,c)=>{
+  s.endings=[
+   {...s.endings[0],id:'box',requires:['wrap']},
+   {...s.endings[2],id:'ear',requires:['play']},
+   s.endings.at(-1)
+  ];
+  for(const e of s.endings.slice(0,-1))e.analysis.turningPoints=e.analysis.turningPoints.filter(x=>!['roof','crowd'].includes(x.choiceId));
+  c.cases[0].ending='box';c.cases[1].ending='box';c.cases[2].ending='ear';c.cases[3].ending='ear';
+ });
+ assert(!lateOnly.ok);assert.match(lateOnly.log,/全部正式结局仅由最后一章决定/);
+ const copyEnd=makeOrig(s=>{
+  const shared='共享中间第一段，字数足够长用来检测复用。\n\n共享中间第二段，几乎完全一样没有变化。';
+  s.endings[0].text='开头甲。\n\n'+shared+'\n\n结尾甲。';
+  s.endings[2].text='开头乙。\n\n'+shared+'\n\n结尾乙。';
+ });
+ assert(!copyEnd.ok);assert.match(copyEnd.log,/末次改选结局正文重合过高/);
+});
+test('reader removes generic fiction label and shows progress bar and dimension',t=>{
+ const f=fixture(t);assert(f.ok,f.log);
+ const ui=reader(f.read('play.html'));
+ ui.click('认识');
+ assert(!ui.view.text.includes('原创虚构人物'));
+ ui.click('走进这段人生');
+ assert(ui.view.tree.some(e=>e.className==='progress'));
+ assert(ui.status.text.includes('1/3'));
+ ui.click('架到梁上');
+ assert(ui.view.text.includes('倾向维度')&&ui.view.text.includes('成就'));
+});
+
+test('automatically resume exact result and chapter, preserve cover, reset on new story',t=>{
+ const f=fixture(t),store=new Map(),open=()=>reader(f.read('play.html'),store);
+ let ui=open();ui.click('认识');ui.click('走进这段人生');ui.click('架到梁上');
+ ui=open();ui.click('继续上次进度');assert.equal(ui.state().mode,'result');assert(ui.view.text.includes('老蔡扶住梯子'));
+ ui.click('本章回望');ui=open();ui.click('继续上次进度');assert.equal(ui.state().mode,'chapter');
+ ui.click('翻开下一章');ui.click('回到封面');ui.click('继续上次进度');assert.equal(ui.state().path,'A');
+ ui.click('回到封面');ui.click('认识');ui.click('走进这段人生');
+ ui=open();ui.click('继续上次进度');assert.equal(ui.state().path,'');assert.equal(ui.state().mode,'read');
+});

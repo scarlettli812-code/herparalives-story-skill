@@ -84,6 +84,10 @@ function verify(html,expected){
   click('返回改选前');check(view.textContent===before,'restore failed');
   first.remove();
   const second=await load(width,height),root=second.contentDocument;
+  const resume=[...root.querySelectorAll('button')].find(b=>b.textContent.includes('继续上次进度'));
+  check(resume,'missing automatic resume');resume.click();
+  check(root.getElementById('view').textContent===before,'automatic resume should restore Coach');
+  [...root.querySelectorAll('button')].find(b=>b.textContent==='回到封面').click();
   root.querySelector('details summary').click();
   root.querySelector('input').value=expected.code;
   [...root.querySelectorAll('button')].find(b=>b.textContent==='接着读').click();

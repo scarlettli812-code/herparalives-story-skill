@@ -241,7 +241,7 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
    for(const mark of h.o.sets??[])active.add(mark);
   });
  }
- const replay=replayChecks({s,r,g,meta,flag});
+ const replay=replayChecks({s,r,g,meta,flag,fail,strictOriginal:strict&&config?.mode==='original'});
  const ex=extremes({...r,watch:g.watch},g.order,n,flag,block);
  if(ex)for(const [i,item] of ex.ranges.entries()){
   const w=r.read(item.long),mx=measure(w,blocks(w),n);
@@ -263,6 +263,12 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   const type=d.main||d.options?'后续正文或按钮变化':d.response?'后续选后正文变化':d.end?'尾声变化':d.scene?'仅有条件文字变化':d.now?'只有当场剧情变化':'剧情及按钮均相同';
   effects.set(type,1+(effects.get(type)??0));
   if(type==='剧情及按钮均相同')sames.push(pair.join(' / '));
+ }
+ if(config?.mode==='original'){
+  const early=[...pairs.values()].some(({a,b,k,d})=>a.v.history[k]?.f.ch<n-1&&d.end&&
+   !eq(r.mirror(a.v.end).map(x=>x[1]),r.mirror(b.v.end).map(x=>x[1]))&&
+   [a,b].every((x,i)=>x.c.proof?.some(p=>p.part==='ending'&&p.has?.some(q=>plain(q).length>=2&&!plain((i?a:b).v.end.text).includes(plain(q))))));
+  if(!early)fail('原创需至少一组前中章单题改选：尾声正文与终局回望均有不同，双边 ending proof 证明独有后果');
  }
  if(sames.length)flag(sames.length+' 组改选在正文中没有区别，例 '+sames[0]);
  const options=Object.entries(measured.outcomes),countEcho=r.nodes.reduce((v,f)=>v+(f.echoes?.length??0),0);

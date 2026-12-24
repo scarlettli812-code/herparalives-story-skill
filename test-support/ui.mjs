@@ -11,13 +11,13 @@ class Element{
  setAttribute(k,v){this.attrs[k]=v}
  focus(){}
 }
-export function reader(html){
+export function reader(html,storage=new Map()){
  const scripts=[...html.matchAll(/<script>([\s\S]+?)<\/script>/g)];
  assert.equal(scripts.length,1);
  const dom=Object.fromEntries(['view','tools','path','status'].map(k=>[k,new Element(k)]));
  const sandbox=vm.createContext({
   document:{getElementById:k=>dom[k],createElement:tag=>new Element(tag)},
-  window:{scrollTo(){}}
+  window:{scrollTo(){}},localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)}
  },{codeGeneration:{strings:false,wasm:false}});
  new vm.Script(scripts[0][1]).runInContext(sandbox,{timeout:3000});
  const buttons=()=>[...dom.view.tree,...dom.tools.tree].filter(x=>x.tag==='button');
