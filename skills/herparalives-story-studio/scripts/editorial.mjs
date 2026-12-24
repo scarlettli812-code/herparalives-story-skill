@@ -1,3 +1,4 @@
+import {replayChecks} from './replay.mjs';
 // All counts use the reader's path. Exclude menus, choices, panel labels,
 // summaries, score explanations and Coach. Never infer intent from flags.
 const str=x=>typeof x==='string'&&x.trim().length>0;
@@ -32,7 +33,7 @@ function measure(v,parts,n){
 }
 // Backward liveness permits exact path minima without enumerating all clicks.
 // Each merged group retains separate minimum and maximum witnesses per chapter.
-function extremes(r,order,n){
+function extremes(r,order,n,flag,block){
  const {nodes,next,ending}=r,N=nodes.length, letters='ABCD';
  const live=Array.from({length:N+1},()=>new Set());
  for(const key of r.watch)live[N].add(key);
@@ -41,13 +42,24 @@ function extremes(r,order,n){
   for(const o of nodes[i].options)for(const k of live[next(i,o)])live[i].add(k);
  }
  const layers=Array.from({length:N+1},()=>new Map());
- const zero=Array.from({length:n+1},()=>({lo:0,hi:0,path:''}));
+ const zero=Array.from({length:n+1},()=>({lo:0,hi:0,path:'',long:''}));
  layers[0].set('',{flags:new Set(),ranges:zero});
  let states=1;
  for(const i of order){
   const f=nodes[i],base=size(f.scenes),extras=(f.echoes??[]).map(e=>[e.ifFlag,units(e.text)]);
   const actions=f.options.map((o,k)=>({o,k,j:next(i,o),plus:size(after(o))}));
   for(const a of layers[i].values()){
+   const active=(f.echoes??[]).filter(e=>a.flags.has(e.ifFlag));
+   if(active.length>=3)flag(f.id+' 同屏 '+active.length+' 段回响，复读 '+active.map(e=>e.ifFlag).join('、'));
+   if(active.length){
+    const full=[...active.map(e=>e.text),f.scenes[0]];
+    for(let k=1;k<full.length;k++){
+     const prev=plain(full[k-1].trim().split(/\n+/).at(-1)),next=plain(full[k].trim().split(/\n+/)[0]);
+     const loc=f.id+' 回响衔接 '+active[k-1].ifFlag;
+     if(prev.length>=18&&prev===next)block(loc+' 重复整段');
+     else if(near(prev,next))flag(loc+' 疑似重复，核查先后顺序');
+    }
+   }
    let before=base;
    for(const [flag,len] of extras)if(a.flags.has(flag))before+=len;
    for(const {o,k,j,plus} of actions){
@@ -56,27 +68,27 @@ function extremes(r,order,n){
     let b=layers[j].get(id);
     if(!b){
      if(++states>40000)return null;
-     b={flags,ranges:Array.from({length:n+1},()=>({lo:Infinity,hi:0,path:''}))};
+     b={flags,ranges:Array.from({length:n+1},()=>({lo:Infinity,hi:-1,path:'',long:''}))};
      layers[j].set(id,b);
     }
     const add=before+plus+(j===N?units(ending(flags).text):0);
     a.ranges.forEach((p,ch)=>{
      const d=(ch===n||ch===f.ch)?add:0,t=b.ranges[ch];
      if(p.lo+d<t.lo){t.lo=p.lo+d;t.path=p.path+letters[k]}
-     t.hi=Math.max(t.hi,p.hi+d);
+     if(p.hi+d>t.hi){t.hi=p.hi+d;t.long=p.long+letters[k]}
     });
    }
   }
   layers[i].clear();
  }
  const ranges=zero.map((_,i)=>{
-  let lo=Infinity,hi=0,path='';
+  let lo=Infinity,hi=-1,path='',long='';
   for(const v of layers[N].values()){
    const t=v.ranges[i];
    if(t.lo<lo){lo=t.lo;path=t.path}
-   hi=Math.max(hi,t.hi);
+   if(t.hi>hi){hi=t.hi;long=t.long}
   }
-  return {lo,hi,path};
+  return {lo,hi,path,long};
  });
  return {states,ranges};
 }
@@ -187,7 +199,7 @@ function protect(base,now,n,fail,flag){
   }
  }
 }
-export function editorial({s,t,r,g,review,base,fail,warn}){
+export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
  const n=s.chapters.length,config=t.editorial,strict=review||config!==undefined||base!==undefined;
  const issues=new Set(),flag=x=>issues.add(x),block=strict?fail:flag;
  const arr=t.cases??[],records=new Map(),hit=new Set(),picks=new Set(),echoes=new Set(),seenEnds=new Set();
@@ -212,12 +224,16 @@ export function editorial({s,t,r,g,review,base,fail,warn}){
    for(const mark of h.o.sets??[])active.add(mark);
   });
  }
- const ex=extremes({...r,watch:g.watch},g.order,n);
+ const replay=replayChecks({s,r,g,meta,flag});
+ const ex=extremes({...r,watch:g.watch},g.order,n,flag,block);
  if(ex)for(const [i,item] of ex.ranges.entries()){
+  const w=r.read(item.long),mx=measure(w,blocks(w),n);
+  ensure((i===n?sum(mx.chapters):mx.chapters[i])===item.hi,'最长路线复算不一致 '+item.long);
   const v=r.read(item.path),m=measure(v,blocks(v),n);
   ensure((i===n?sum(m.chapters):m.chapters[i])===item.lo,'最短路线复算不一致 '+item.path);
  }
  if(!ex)flag('精确篇幅计算超过状态上限。只报告已声明路径，需按主线拆分补验');
+ if(ex)measured.ranges=ex.ranges;
  const perPath=Object.values(measured.routes);
  const sizes=perPath.map(x=>sum(x.chapters)),amounts=perPath.map(x=>sum(x.post));
  const lens=ex?.ranges??[],total=lens[n];
@@ -277,7 +293,7 @@ export function editorial({s,t,r,g,review,base,fail,warn}){
   '只算玩家沿途读到的场景、命中的条件文字、选后正文和尾声。汉字逐字计，连续英文或数字计一单位。选项、提示、得失、章末和回望另查。','',
   '不同按键路径 '+hit.size+'，触发选项 '+picks.size+'/'+options.length+'，条件文字 '+echoes.size+'/'+countEcho+'，可达结局条目 '+seenEnds.size+'/'+endings.length+'。各条目可能只差局部文字。',
   '声明用例正文最短 / 平均 / 最长为 '+range(sizes)+'，选后正文合计为 '+range(amounts)+'。','',
-  ...(ex?['逐条路径的篇幅界限由结构推算，按键示例可复现最短值。没有逐字审读所有排列。','','| 范围 | 最短 | 最长 | 最短示例 |','|---|---:|---:|---|',...lens.map((x,i)=>'| '+(i===n?'全篇':'第'+(i+1)+'章')+' | '+x.lo+' | '+x.hi+' | '+x.path+' |')]:['未计算全部路径的字数范围。']),
+  ...(ex?['逐条路径的篇幅界限由结构推算，按键示例可复现最短和最长值。没有逐字审读所有排列。','','| 范围 | 最短 | 最长 | 最短示例 | 最长示例 |','|---|---:|---:|---|---|',...lens.map((x,i)=>'| '+(i===n?'全篇':'第'+(i+1)+'章')+' | '+x.lo+' | '+x.hi+' | '+x.path+' | '+x.long+' |')]:['未计算全部路径的字数范围。']),
   '','每章按全部选项变体分别统计。短回应仅供编辑定位，结合后文判断。','',
   '| 章节 | 选后最短 / 平均 / 最长 | 不足百字 | 最短选项 |','|---|---|---|---|',
   ...s.chapters.map((c,i)=>{
@@ -286,7 +302,7 @@ export function editorial({s,t,r,g,review,base,fail,warn}){
   }),'','各组改选按表中最先命中的差异归类。只比较可见文字，不能推出因果强弱。',...Array.from(effects,([k,v])=>'- '+k+' '+v+' 组'),'',
   '回望中有 '+distinct('pattern')+' 种行为描述、'+distinct('tension')+' 种矛盾、'+distinct('unspoken')+' 种解释和 '+distinct('question')+' 个问题。','',
   ...(obligations.length?['### 指定承诺与禁用经历','',...obligations.map(x=>'- '+x),'']:[]),
-  '### 待人工复读','',...(issues.size?[...issues].map(x=>'- '+x):['未命中表层提示。仍须核实人物、场面、因果和措辞。']),''];
+  ...replay,'### 待人工复读','',...(issues.size?[...issues].map(x=>'- '+x):['未命中表层提示。仍须核实人物、场面、因果和措辞。']),''];
  if(issues.size)warn(issues.size+' 项编辑复核。'+[...issues].slice(0,2).join('。'));
  if(!strict)warn('只完成结构检查，未按完整内容约定验收');
  return {lines,measured,strict,summary:(strict?'内容约定已核对':'结构草稿')+'。'+(total?'单轮正文 '+total.lo+'–'+total.hi+'。':'仅统计用例。')+'需人工复读。'};

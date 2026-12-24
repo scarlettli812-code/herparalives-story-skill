@@ -3,6 +3,8 @@
 import {readFileSync as read, writeFileSync, mkdirSync, existsSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {editorial} from './editorial.mjs';
+import {buildHTML} from './export.mjs';
+import {companion} from './replay.mjs';
 import {engine} from './runtime.mjs';
 const errors=new Set(),notes=new Set();
 const fail=x=>errors.add(x),warn=x=>notes.add(x);
@@ -38,6 +40,7 @@ function shape(s,t){
  texts(s,'id closingQuestion','story');
  check(/^[a-z0-9-]+$/.test(s.id)&&['placeholder','draft','reviewed','published'].includes(s.status),'检查 id 和 status');
  check(['ordinary','inspired'].includes(s.kind)&&typeof s.aiAssisted==='boolean','检查 kind 和 aiAssisted');
+ if(s.id.length>100)fail('主站存档的故事 ID 最长 100 个字符');
  if(s.version!=null)check(str(s.version),'version 必须为字符串');
  if(s.access!=null)check(['free','unlock','paid'].includes(s.access),'access 非法');
  if(s.inspiredBy!==undefined){texts(s.inspiredBy,'person note','inspiredBy');check(strings(s.inspiredBy.sources),'检查 inspiredBy.sources')}
@@ -96,6 +99,7 @@ function shape(s,t){
    for(const o of f.options){
     fields(o,'id text intent gain cost unknown outcome dimension direction reason deltas sets next',f.id);
     texts(o,'id text cost dimension direction reason',f.id);unique(choiceIds,o.id,'选项 ID');
+    if(o.id.length>100)fail(f.id+' 主站存档的选项 ID 最长 100 个字符');
     unique(optionLabels,o.text.trim(),f.id+' 按钮文字');
     check(dims.includes(o.dimension)&&['up','down'].includes(o.direction)&&flags(o.sets),o.id+' 维度、方向或标记无效');
     check(isObj(o.deltas??{})&&Object.entries(o.deltas??{}).every(([d,n])=>dims.includes(d)&&Number.isInteger(n)&&n>=0&&n<=3),o.id+' deltas 限五维、0–3 的整数');
@@ -136,7 +140,7 @@ function shape(s,t){
 }
 // Collapse only histories indistinguishable to the ending selector. Recover facts
 // guaranteed on every incoming history by intersection, and possible echoes by union.
-function explore(s,t,r) {
+function explore(s,t,r,review) {
  const {nodes,next,ending}=r,N=nodes.length,stack=new Set(),seen=new Set(),order=[];
  const edges=nodes.map((f,i)=>f.options.map(o=>next(i,o)));
  function dfs(i){
@@ -158,7 +162,7 @@ function explore(s,t,r) {
   const found=layers[i].get(key);
   if(!found){
    check(++states<=120000,'结构回查超过 12 万个等价状态，已中止，不能宣称覆盖全部路径');
-   const value={path,count,fl,always,maybe,inChapter,kids:[],ends:new Set()};
+   const value={path,count,fl,always,maybe,inChapter,previous:new Set(),kids:[],ends:new Set()};
    layers[i].set(key,value);return value;
   }
   found.count+=count;
@@ -177,7 +181,8 @@ function explore(s,t,r) {
     if(cut&&(nodes[j]?.ch??s.chapters.length)!==f.ch+1)(t.layout?fail:warn)(f.id+' 跨过章节，请核查进度和章末回望');
     const fl=new Set(v.fl),maybe=new Set(v.maybe);
     for(const x of o.sets??[]){maybe.add(x);if(watch.has(x))fl.add(x)}
-    v.kids.push(put(j,v.path+'ABCD'[k],v.count,fl,new Set(v.always).add(o.id),maybe,cut?0:v.inChapter+1));
+    const child=put(j,v.path+'ABCD'[k],v.count,fl,new Set(v.always).add(o.id),maybe,cut?0:v.inChapter+1);
+    child.previous.add(o.id);v.kids.push(child);
    });
   }
  }
@@ -185,7 +190,9 @@ function explore(s,t,r) {
  let total=0n;
  for(const v of layers[N].values()){
   const e=ending(v.fl);
-  for(const item of s.endings)if(!item.fallback&&(item.requires??[]).every(k=>v.fl.has(k)))matched.add(item.id);
+  const hits=s.endings.filter(item=>!item.fallback&&(item.requires??[]).every(k=>v.fl.has(k)));
+  for(const item of hits)matched.add(item.id);
+  if(hits.length>1)(review?fail:warn)(v.path+' 同时满足多个正式结局 '+hits.map(x=>x.id).join('、'));
   v.ends.add(e.id);total+=v.count;lengths.add(v.path.length);
   const g=groups.get(e.id)??{e,count:0n,path:v.path,common:new Set(v.always)};
   g.count+=v.count;for(const id of g.common)if(!v.always.has(id))g.common.delete(id);groups.set(e.id,g);
@@ -196,19 +203,29 @@ function explore(s,t,r) {
   for(const p of e.analysis?.turningPoints??[])if(!g.common.has(p.choiceId))fail(e.id+' 有路径没有选过回望引用的 '+p.choiceId);
   if(!e.analysis?.mirror)warn(e.id+' 终局退回通用提问');
   else if((e.analysis.turningPoints??[]).length<2)warn(e.id+' 终局证据较少，请核对能否支持它声称的模式');
-  if(e.fallback)warn('兜底结局在实走中命中，请确认是否预期');
+  if(e.fallback)(review?fail:warn)('兜底结局在实走中命中 '+g.path);
   questions.add(e.analysis?.mirror?.question??s.closingQuestion);
   patterns.add(JSON.stringify(r.mirror(e)));
  }
+ if([...lengths].some(x=>x>40))(review?fail:warn)('超过主站存档的 40 次选择上限');
  if(questions.size===1&&groups.size>1)warn('各结局的最终问题相同');
  let last=0;
+ const finals=new Map();
  for(const i of [...order].reverse())for(const v of layers[i].values()){
   for(const kid of v.kids)for(const id of kid.ends)v.ends.add(id);
+  if(v.kids.length>1&&v.kids.every(x=>!x.kids.length)){
+   const ids=[...v.ends].sort();
+   for(const prev of v.previous.size?v.previous:['起点']){
+    const label=prev+' → '+nodes[i].id;
+    if(!finals.has(label))finals.set(label,new Map());
+    finals.get(label).set(JSON.stringify(ids),ids);
+   }
+  }
   if(v.ends.size>1)last=Math.max(last,v.path.length+1);
  }
  if(root.ends.size===1)warn('所有路线进入同一结局，请审阅结尾前的差异');
  else if(last<Math.min(...lengths)-1)warn('主结局最迟在第 '+last+' 题已确定，请查看后续重要决定如何兑现');
- return {order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
+ return {finals,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
 }
 function trace(path,r){
  check(str(path)&&/^[A-D]+$/.test(path),'path 用连续大写 ABCD 表示选项位置');
@@ -280,10 +297,15 @@ function report(s,t,g,test,r,ed){
 }
 function main(){
  const argv=process.argv.slice(2),src=argv.shift();
- if(!src||src==='--help'){console.log('node story.mjs story.json [--test tests.json] [--review] [--baseline source.json] [--metrics new.json] [--out empty_directory] [--ts]');return}
- let testFile,out,baseFile,metrics,review=false,ts=false;
+ if(!src||src==='--help'){console.log('node story.mjs story.json [--test tests.json] [--timeline chronology.json] [--routes routes.json] [--review] [--baseline source.json] [--metrics new.json] [--out empty_directory] [--ts]');return}
+ let timeline,routes,testFile,out,baseFile,metrics,review=false,ts=false;
  while(argv.length){
   const x=argv.shift();
+  if(x==='--timeline'||x==='--routes'){
+   check(argv.length&&!argv[0].startsWith('--'),x+' 缺文件名');
+   if(x==='--timeline')timeline=load(argv.shift());else routes=load(argv.shift());
+   continue;
+  }
   if(x==='--ts'){ts=true;continue}
   if(x==='--review'){review=true;continue}
   if(x==='--baseline'||x==='--metrics'){
@@ -296,8 +318,9 @@ function main(){
  }
  check(!ts||out,'--ts 必须与 --out 同用');
  const s=load(src),t=testFile?load(testFile):{};shape(s,t);
- const r=engine(s),g=explore(s,t,r),test=cases(t,r,g);
- const ed=errors.size?null:editorial({s,t,r,g,review,base:baseFile?load(baseFile):undefined,fail,warn});
+ const r=engine(s),extras=companion(r,timeline,routes);
+ const g=explore(s,t,r,review||t.editorial!==undefined||!!baseFile),test=cases(t,r,g);
+ const ed=errors.size?null:editorial({s,t,r,g,meta:extras.meta,review,base:baseFile?load(baseFile):undefined,fail,warn});
  for(const msg of errors)console.error('错误 · '+msg);
  for(const msg of notes)console.error('复核 · '+msg);
  check(!errors.size,'有 '+errors.size+' 个错误，未导出');
@@ -308,8 +331,7 @@ function main(){
  if(!out)return;
  if(existsSync(out))check(readdirSync(out).length===0,'请换用空的输出目录，保留已有版本');else mkdirSync(out,{recursive:true});
  const save=(name,data)=>writeFileSync(join(out,name),data,{encoding:'utf8',flag:'wx'});
- const data=JSON.stringify(s).replaceAll('<','\\u003c').replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
- const html=read(new URL('./reader.html',import.meta.url),'utf8').replace('/*ENGINE*/',()=>engine.toString()).replace('/*DATA*/',()=>data);
+ const html=buildHTML(s,extras);
  save('play.html',html);save('audit.md',md);save('reading.json',JSON.stringify(ed.measured,null,2)+'\n');
  if(ts)save(s.id+'.ts','import { storySchema } from "../../lib/story-schema.ts";\n\nexport const story = storySchema.parse('+JSON.stringify(s,null,2)+');\n');
 }

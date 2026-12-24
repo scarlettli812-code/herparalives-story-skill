@@ -53,5 +53,13 @@ export function engine(s) {
   function response(o) {
     return [o.reason,o.outcome!==o.reason?o.outcome:null,o.gain,o.cost,o.unknown].filter(Boolean);
   }
-  return {labels,nodes,next,byId,ending,fragment,read,mirror,finish,response};
+  function timeline(v,meta={}) {
+    const notes=new Map((v.end?.analysis?.turningPoints??[]).map(x=>[x.choiceId,x.note]));
+    const get=(dict,k)=>dict&&Object.hasOwn(dict,k)?dict[k]:undefined;
+    return v.history.map(({f,o},index)=>({
+      index, choiceId:o.id, text:o.text, when:get(meta.when,f.id)??f.chapter.title,
+      note:notes.get(o.id)??get(meta.lines,o.id)
+    }));
+  }
+  return {timeline,labels,nodes,next,byId,ending,fragment,read,mirror,finish,response};
 }

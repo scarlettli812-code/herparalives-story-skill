@@ -1,0 +1,137 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
+import {story,checks,dates,routes} from '../examples/rain.mjs';
+import {engine} from '../skills/herparalives-story-studio/scripts/runtime.mjs';
+import {companion} from '../skills/herparalives-story-studio/scripts/replay.mjs';
+import {reader,replay} from '../test-support/ui.mjs';
+
+const scripts=fileURLToPath(new URL('../skills/herparalives-story-studio/scripts/',import.meta.url));
+function run(name,args){
+ const p=spawnSync(process.execPath,[join(scripts,name),...args],{encoding:'utf8'});
+ return {ok:p.status===0,log:p.stderr+p.stdout};
+}
+function fixture(t,change=()=>{},review=true){
+ const folder=mkdtempSync(join(tmpdir(),'story-')),out=join(folder,'out');
+ t.after(()=>rmSync(folder,{recursive:true,force:true}));
+ const data=structuredClone({story,checks,dates,routes});
+ change(data.story,data.checks,data.dates,data.routes);
+ const paths={};
+ for(const [key,val] of Object.entries(data)){
+  paths[key]=join(folder,key+'.json');writeFileSync(paths[key],JSON.stringify(val));
+ }
+ const args=[paths.story,'--timeline',paths.dates,'--routes',paths.routes,'--out',out,'--ts'];
+ if(review)args.push('--test',paths.checks,'--review');
+ const result=run('story.mjs',args);
+ return {...result,args,out,paths,data,read:file=>readFileSync(join(out,file),'utf8')};
+}
+test('all eight walks and the site tie rule',t=>{
+ const f=fixture(t);assert(f.ok,f.log);
+ const r=engine(story);
+ assert.equal(r.fragment(['self','self','freedom','freedom','relationship']),'relationship');
+ const {ranges}=JSON.parse(f.read('reading.json'));
+ assert.equal(ranges.length,4);
+ assert.deepEqual([ranges[3].lo,ranges[3].hi],[117,126]);
+ for(let i=0;i<8;i++){
+  const path=i.toString(2).padStart(3,'0').replaceAll('0','A').replaceAll('1','B');
+  replay(reader(f.read('play.html')),path,r);
+ }
+ assert(!run('story.mjs',f.args).ok);
+});
+test('ordered notes, edit, nested backtrack, restore, resume and escaped content',t=>{
+ const payload='</script><script>throw Error(42)</script>$&';
+ const f=fixture(t,(s,c,d)=>{s.card.question=payload;d.lines.play='次选说明';d.lines.ask=payload});
+ assert(f.ok,f.log);
+ assert(!f.read(story.id+'.ts').includes('次选说明'));
+ const html=f.read('play.html'),ui=reader(html);
+ assert(ui.view.text.includes(payload));
+ ui.go('AD');assert.equal(ui.state().mode,'card');
+ ui.click('大字');assert.equal(ui.view.style.fontSize,'110%');
+ ui.go(' baB ');ui.click('听听最后');
+ assert(!ui.view.text.includes('次选说明'));
+ assert(ui.view.text.indexOf('她想听听')<ui.view.text.indexOf('老蔡也听见'));
+ assert(ui.view.text.includes('入夜')&&ui.view.text.includes(payload));
+ ui.click('她想听听');assert.equal(ui.state().path,'');
+ ui.click('架到梁上');ui.click('本章回望');ui.click('翻开下一章');
+ assert(!ui.view.text.includes('咳嗽'));
+ ui.click('改选上一次');ui.click('返回改选前');
+ assert.equal(ui.state().path,'BAB');assert.equal(ui.state().mode,'coach');
+ ui.click('改选上一次');ui.click('连盒子');ui.click('本章回望');ui.click('走向结局');
+ assert(ui.view.text.includes('编号七'));ui.click('返回改选前');assert(ui.view.text.includes('老蔡也听见'));
+ const fresh=reader(html);fresh.go('BAB');assert(fresh.view.text.includes('左耳'));
+ fresh.click('回到封面');fresh.click('从梯子上听雨');assert.equal(fresh.state().path,'A');
+});
+test('fallback with no analysis is playable only in preview',t=>{
+ const change=s=>{s.endings=s.endings.slice(2)};
+ const f=fixture(t,change,false);assert(f.ok,f.log);
+ const ui=reader(f.read('play.html'));ui.go('BBB');ui.click('听听最后');assert(ui.view.text.includes(story.closingQuestion));
+ assert.match(fixture(t,change).log,/兜底结局在实走中命中/);
+});
+test('timeline, choices, data and text follow only the selected route',t=>{
+ const f=fixture(t);
+ const txt=join(f.out,'phone.txt'),args=[f.paths.story,'AAA',txt,f.paths.dates];
+ assert(run('manuscript.mjs',args).ok);assert(!run('manuscript.mjs',args).ok);
+ const text=readFileSync(txt,'utf8');assert(text.includes('解下话筒')&&!text.includes('咳嗽'));
+ assert(!run('manuscript.mjs',[f.paths.story,'AA',txt+'x']).ok);
+ assert.throws(()=>companion(engine(story),{when:{fake:'周六'}}));
+ assert.throws(()=>companion(engine(story),{},[{name:'断路',path:'ABBBA'}]));
+});
+test('replay flags repeated prose and derives reachable coach entries from paths',t=>{
+ const f=fixture(t,s=>{
+  const c=s.chapters[0];c.coach={freedom:'此路不通'};
+  for(const o of c.forks[0].options)o.outcome+='\n他们望着院子的雨等了很久。';
+  s.endings[1].title=s.endings[0].title;
+  s.endings[1].text=s.endings[0].text;
+ },false);
+ assert(f.ok,f.log);const md=f.read('audit.md');
+ for(const phrase of ['章末无法触发 freedom','同组回应共用收尾','共用标题','共用开头','共用收束'])assert(md.includes(phrase),phrase);
+});
+test('three simultaneous echoes are separated and never fabricated by the union of incompatible histories',t=>{
+ const f=fixture(t,s=>{
+  s.chapters[0].forks[0].options[0].sets.push('x','y');
+  s.chapters[2].forks[0].echoes.push({ifFlag:'x',text:'一\n二'},{ifFlag:'y',text:'三'});
+ },false);
+ assert(f.ok,f.log);assert.match(f.read('audit.md'),/同屏 3 段/);assert.doesNotMatch(f.read('audit.md'),/同屏 4 段/);
+ const ui=reader(f.read('play.html'));ui.go('AA');assert.equal(ui.view.tree.filter(e=>e.className==='echo').length,3);
+});
+for(const [label,change,expected] of [
+ ['cycle',s=>s.chapters[1].forks[0].options[0].next='high',/发现循环/],
+ ['missing edge',s=>s.chapters[1].forks[0].options[0].next='gone',/不存在的节点/],
+ ['unreachable fork',s=>s.chapters[0].forks[0].options[1].next='high',/不可达节点/],
+ ['length',(s,c)=>c.layout[2]=2,/实走/],
+ ['unknown echo',s=>s.chapters[2].forks[0].echoes[1].ifFlag='zzz',/无可达/],
+ ['overlap',s=>s.endings[1].requires=['roof'],/同时满足多个/],
+ ['false memory',s=>s.endings[1].analysis.turningPoints[0].choiceId='wrap',/没有选过/],
+ ['late shrink',(s,c)=>c.editorial.plan[2]=200,/低于计划/],
+ ['wrong story fact',(s,c)=>c.editorial.promises[0].need=['卷帘门'],/承诺 roof/],
+ ['negative score',s=>s.chapters[0].forks[0].options[1].deltas.self=-1,/0–3/]
+])test('reject '+label,t=>{
+ const f=fixture(t,change);assert(!f.ok);assert.match(f.log,expected);assert(!existsSync(f.out));
+});
+
+test('save limits and compressed long graph',t=>{
+ const build=(s,n=5)=>{
+  s.chapters=Array.from({length:n},(_,c)=>({
+   id:'ch'+c,title:'合流',coachDefault:'走完这一章。',coach:{},
+   forks:Array.from({length:n===5?3:6},(_,i)=>({
+    id:'p'+c+'_'+i,prompt:'手里的东西呢？',scenes:['她回身望了一眼。'],
+    options:['桌上','椅上','窗边'].map((text,k)=>({
+     id:'o'+c+'_'+i+'_'+k,text,cost:'沾了灰',dimension:['self','freedom','stability'][k],
+     direction:'up',reason:'放在'+text+'。',sets:['x'+k]
+    }))
+   }))
+  }));
+  s.endings=[{id:'plain',title:'散场',text:'场地空了。',requires:[]},s.endings.at(-1)];
+ };
+ const make=(count)=>fixture(t,(s,c,d,n)=>{
+  build(s,count);delete d.when;delete d.lines;n.length=0;
+ },false);
+ const f=make(5);
+ assert(f.ok,f.log);assert.match(f.log,/14348907 条选择序列，合并为 16 个计算状态/);
+ assert.match(make(7).log,/40 次选择上限/);
+ assert.match(fixture(t,s=>s.id='a'.repeat(101)).log,/故事 ID 最长/);
+});
