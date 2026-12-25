@@ -194,6 +194,7 @@ function explore(s,t,r,review) {
   for(const item of hits)matched.add(item.id);
   if(hits.length>1)(review?fail:warn)(v.path+' 同时满足多个正式结局 '+hits.map(x=>x.id).join('、'));
   v.ends.add(e.id);total+=v.count;lengths.add(v.path.length);
+  v.tail=e.id;
   const g=groups.get(e.id)??{e,count:0n,path:v.path,common:new Set(v.always)};
   g.count+=v.count;for(const id of g.common)if(!v.always.has(id))g.common.delete(id);groups.set(e.id,g);
  }
@@ -211,8 +212,20 @@ function explore(s,t,r,review) {
  if(questions.size===1&&groups.size>1)warn('各结局的最终问题相同');
  let last=0;
  const finals=new Map(),finalChoiceConflicts=new Set();
+ // Compare the mapping from remaining button presses to ending IDs at each
+ // entry into the last chapter. Different routes may reach different nodes
+ // without ever naming an early flag in requires. Leaves are strings and
+ // internal subtrees are interned integers, so we never expand every path.
+ const tailIds=new Map(),entryTails=new Set(),lastChapter=s.chapters.length-1;
+ let endsBeforeLast=false;
  for(const i of [...order].reverse())for(const v of layers[i].values()){
   for(const kid of v.kids)for(const id of kid.ends)v.ends.add(id);
+  if(nodes[i].ch===lastChapter){
+   const key=JSON.stringify(v.kids.map(kid=>kid.tail));
+   if(!tailIds.has(key))tailIds.set(key,tailIds.size);
+   v.tail=tailIds.get(key);
+   if(v.inChapter===0)entryTails.add(v.tail);
+  }else if(v.kids.some(kid=>!kid.kids.length))endsBeforeLast=true;
   if(v.kids.length>1&&v.kids.every(x=>!x.kids.length)){
    const ids=[...v.ends].sort();
    if(ids.length<v.kids.length)finalChoiceConflicts.add(nodes[i].id+'，前情 '+v.path);
@@ -226,7 +239,8 @@ function explore(s,t,r,review) {
  }
  if(root.ends.size===1)warn('所有路线进入同一结局，请审阅结尾前的差异');
  else if(last<Math.min(...lengths)-1)warn('主结局最迟在第 '+last+' 题已确定，请查看后续重要决定如何兑现');
- return {finals,finalChoiceConflicts,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
+ const lastChapterOnly=lastChapter>0&&!endsBeforeLast&&entryTails.size===1;
+ return {finals,finalChoiceConflicts,lastChapterOnly,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
 }
 function trace(path,r){
  check(str(path)&&/^[A-D]+$/.test(path),'path 用连续大写 ABCD 表示选项位置');

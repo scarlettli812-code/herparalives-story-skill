@@ -61,29 +61,23 @@ export function replayChecks({s,r,g,meta,flag,fail,strictOriginal=false}){
   const missing=[...coaches[i]].filter(x=>!c.coach[x]);
   if(missing.length)block(c.id+' 章末缺少可达维度回望：'+missing.join('、'));
  });
- const flagChapters=new Map(), usedFlags=new Set(), choiceChapter=new Map();
+ const writtenFlags=new Set(), usedFlags=new Set(), choiceChapter=new Map();
  for(const f of r.nodes){
   for(const e of f.echoes??[])usedFlags.add(e.ifFlag);
   for(const o of f.options){
    choiceChapter.set(o.id,f.ch);
-   for(const x of o.sets??[]){
-    if(!flagChapters.has(x))flagChapters.set(x,new Set());
-    flagChapters.get(x).add(f.ch);
-   }
+   for(const x of o.sets??[])writtenFlags.add(x);
   }
  }
- for(const e of s.endings)for(const x of e.requires??[])usedFlags.add(x);
- const deadFlags=[...flagChapters.keys()].filter(x=>!usedFlags.has(x));
+ for(const e of s.endings)if(!e.fallback)for(const x of e.requires??[])usedFlags.add(x);
+ const deadFlags=[...writtenFlags].filter(x=>!usedFlags.has(x));
  if(deadFlags.length)block('存在未被引用的死标记（未进入回响或结局）：'+deadFlags.join('、'));
  const lastCh=s.chapters.length-1;
  const reachableFormal=[...g.groups.values()].map(x=>x.e).filter(e=>!e.fallback);
- if(lastCh>=1){
-  const hasEarlyEndingFlag=reachableFormal.some(e=>(e.requires??[]).some(x=>[...(flagChapters.get(x)??[])].some(ch=>ch<lastCh)));
-  if(!hasEarlyEndingFlag)block('全部正式结局仅由最后一章决定，前中章关键选择未进入结局判定');
-  if(s.chapters.length>=4){
-   const hasEarlyTP=reachableFormal.some(e=>(e.analysis?.turningPoints??[]).some(tp=>(choiceChapter.get(tp.choiceId)??lastCh)<lastCh));
-   if(!hasEarlyTP)block('终局回望只引用末章选择，缺少前中章行动呼应');
-  }
+ if(g.lastChapterOnly)block('全部正式结局仅由最后一章决定，固定末章按键后，前中章的选择不改变结局');
+ if(s.chapters.length>=4){
+  const hasEarlyTP=reachableFormal.some(e=>(e.analysis?.turningPoints??[]).some(tp=>(choiceChapter.get(tp.choiceId)??lastCh)<lastCh));
+  if(!hasEarlyTP)block('终局回望只引用末章选择，缺少前中章行动呼应');
  }
  if(options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值');
  if(meta.when){

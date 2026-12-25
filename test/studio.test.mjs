@@ -144,8 +144,8 @@ test('prose proof detects inverted or repeated events even if all phrases are pr
  assert.match(check(sequence,['架到梁上去']).log,/实际 0 次/);
 });
 
-test('strict original blocks missing coach dims, dead flags, last-chapter-only endings, and copied sibling endings',t=>{
- const makeOrig=mutate=>fixture(t,(s,c,d,n)=>{
+function original(t,mutate){
+ return fixture(t,(s,c,d,n)=>{
   c.editorial.mode='original';
   s.chapters[0].coach={achievement:'先往高处听。',relationship:'先看棚里人。'};
   s.chapters[1].coach={stability:'再垫一层。',freedom:'留着原声。',relationship:'先问过再录。',self:'先停一下。'};
@@ -177,6 +177,9 @@ test('strict original blocks missing coach dims, dead flags, last-chapter-only e
   c.pairs=[['梁上','凳子'],['梁上','回放']];
   mutate(s,c,d,n);
  });
+}
+test('strict original blocks missing coach dims, dead flags, last-chapter-only endings, and copied sibling endings',t=>{
+ const makeOrig=mutate=>original(t,mutate);
  const clean=makeOrig(()=>{});
  assert(clean.ok,clean.log);
  const missCoach=makeOrig(s=>{delete s.chapters[0].coach.achievement});
@@ -201,6 +204,40 @@ test('strict original blocks missing coach dims, dead flags, last-chapter-only e
   s.endings[2].text='开头乙。\n\n'+shared+'\n\n结尾乙。';
  });
  assert(!copyEnd.ok);assert.match(copyEnd.log,/末次改选结局正文重合过高/);
+});
+test('an earlier decision can select a different last chapter by next alone',t=>{
+ const f=original(t,s=>{
+  const last=s.chapters[2].forks[0],low=structuredClone(last);
+  low.id='low_last';
+  s.chapters[2].forks.push(low);
+  for(const o of s.chapters[1].forks[1].options)o.next=low.id;
+  last.echoes=last.echoes.filter(e=>['roof','lift','stay'].includes(e.ifFlag));
+  low.echoes=low.echoes.filter(e=>['crowd','ask','mute'].includes(e.ifFlag));
+  for(const o of low.options){o.id+='_low';o.sets=[o.id]}
+  for(const e of s.endings.filter(e=>!e.fallback)){
+   const [early,late]=e.requires;
+   const choice=early==='crowd'?late+'_low':late;
+   e.requires=[choice];
+   e.analysis.turningPoints.find(p=>p.choiceId===late).choiceId=choice;
+  }
+ });
+ assert(f.ok,f.log);
+ assert.doesNotMatch(f.read('audit.md'),/全部正式结局仅由最后一章决定/);
+});
+test('adding the same early flag to every ending cannot fake a branch',t=>{
+ const f=fixture(t,s=>{
+  for(const o of s.chapters[0].forks[0].options)o.sets.push('recorded');
+  for(const e of s.endings.filter(e=>!e.fallback))e.requires.push('recorded');
+ });
+ assert(f.ok,f.log);
+ assert.match(f.read('audit.md'),/全部正式结局仅由最后一章决定/);
+});
+test('conditions ignored by the fallback do not consume flags',t=>{
+ const f=original(t,s=>{
+  s.chapters[0].forks[0].options[0].sets.push('ignored');
+  s.endings.at(-1).requires=['ignored'];
+ });
+ assert(!f.ok);assert.match(f.log,/未被引用的死标记.*ignored/);
 });
 test('reader removes generic fiction label and shows progress bar and dimension',t=>{
  const f=fixture(t);assert(f.ok,f.log);
