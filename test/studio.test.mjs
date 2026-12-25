@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {story,checks,dates,routes} from '../examples/rain.mjs';
 import {engine} from '../skills/herparalives-story-studio/scripts/runtime.mjs';
+import {routeFloor} from '../skills/herparalives-story-studio/scripts/editorial.mjs';
 import {companion} from '../skills/herparalives-story-studio/scripts/replay.mjs';
 import {reader,replay} from '../test-support/ui.mjs';
 
@@ -178,6 +179,39 @@ function original(t,mutate){
   mutate(s,c,d,n);
  });
 }
+test('full-length original defaults do not affect excerpts, short plans or rewrites',()=>{
+ const plan=[2050,2100,2200,2150,2300];
+ const full={mode:'original',plan};
+ assert.equal(routeFloor(full),10000);
+ assert.equal(routeFloor({...full,plan:Array(5).fill(2000)}),10000);
+ assert.equal(routeFloor({...full,plan:[1999,2000,2000,2000,2000]}),0);
+ assert.equal(routeFloor({...full,plan:[6000,6000]}),0);
+ assert.equal(routeFloor({...full,minRoute:9500}),9500);
+ assert.equal(routeFloor({mode:'excerpt',plan}),0);
+ assert.equal(routeFloor({mode:'rewrite'}),0);
+});
+test('shortest route must meet the floor even if never sampled',t=>{
+ const check=minRoute=>original(t,(s,c)=>{
+  // All declared paths start with AA or B. Only AB misses both extra passages.
+  const [high,low]=s.chapters[1].forks;
+  high.options[0].outcome+='她下了梯子，又把那块湿布拧了一把，水顺着裤脚一直淌进鞋里。';
+  low.scenes.push('老蔡在门口跺了好几下脚，等脚底的泥掉干净了才肯进来。');
+  c.editorial.minRoute=minRoute;
+ });
+ const f=check();
+ assert.ok(f.ok,f.log);
+ const {ranges,routes}=JSON.parse(f.read('reading.json'));
+ const {lo,path}=ranges.at(-1);
+ assert.match(path,/^AB/);
+ assert.ok(Object.values(routes).every(r=>r.chapters.reduce((a,b)=>a+b,0)>lo));
+ const pass=check(lo);
+ assert.ok(pass.ok,pass.log);
+ assert.ok(pass.read('audit.md').includes('正文下限为 '+lo));
+ const short=check(lo+1);
+ assert.ok(!short.ok);
+ assert.ok(short.log.includes('低于单线下限 '+(lo+1)+'，路径 '+path),short.log);
+ for(const invalid of [0,null,1.5,'100'])assert.match(check(invalid).log,/minRoute 须为正整数/);
+});
 test('strict original blocks missing coach dims, dead flags, last-chapter-only endings, and copied sibling endings',t=>{
  const makeOrig=mutate=>original(t,mutate);
  const clean=makeOrig(()=>{});

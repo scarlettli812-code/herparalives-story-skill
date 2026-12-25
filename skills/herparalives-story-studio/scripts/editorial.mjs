@@ -5,6 +5,14 @@ const str=x=>typeof x==='string'&&x.trim().length>0;
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const pos=x=>Number.isSafeInteger(x)&&x>0;
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
+// Apply the full-length default only after validating the chapter plan.
+export function routeFloor({mode,plan,minRoute}){
+ if(minRoute!==undefined){
+  ensure(pos(minRoute),'minRoute 须为正整数');
+  return minRoute;
+ }
+ return mode==='original'&&plan.length===5&&sum(plan)>=10000?10000:0;
+}
 const plain=x=>(x??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const units=x=>(x?.match(/\p{Script=Han}|[A-Za-z0-9]+/gu)??[]).length;
 const size=xs=>sum(xs.map(units));
@@ -278,9 +286,10 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
  const distinct=k=>new Set(endings.map(e=>plain(e.analysis?.mirror?.[k])).filter(Boolean)).size;
  if(endings.length>=4&&distinct('unspoken')*2<endings.length)flag('多条结尾共用同一解释，交叉替换后核查是否只靠最后一题判断');
  const obligations=[];
+ let floor=0;
  if(strict){
   ensure(obj(config),'请在 tests.json 提供 editorial 约定和场景 proof，单跑结构可去掉 --review 和 --baseline');
-  keys(config,'mode plan pivots promises','editorial');
+  keys(config,'mode plan minRoute pivots promises','editorial');
   ensure(Array.isArray(config.promises??[]),'promises 须为数组');
   for(const rule of config.promises??[])obligations.push(checkPromise(rule,r,g,fail));
   if(!config.promises?.length)flag('未指定跨线承诺，重点复查到期约定和互斥经历');
@@ -298,6 +307,11 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
     if(min<.75*x)fail('第'+(i+1)+'章最短 '+min+'，低于计划 '+x+' 的 75% '+(lens[i]?.path??'见抽样'));
    });
   }
+  floor=routeFloor(config);
+  if(floor){
+   if(!total)fail('未算出全部路线的正文下限，无法验证 minRoute '+floor+'，请按主线拆分补验');
+   else if(total.lo<floor)fail('最短路线正文 '+total.lo+'，低于单线下限 '+floor+'，路径 '+total.path);
+  }
   ensure(Array.isArray(config.pivots)&&config.pivots.length,'至少指定一组关键决定 pivots');
   for(const p of config.pivots){
    ensure(Array.isArray(p)&&p.length===3&&p.every(str),'pivots 应为两条路线名与差异位置');
@@ -314,6 +328,7 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
  const lines=['## 阅读量与改选','',
   strict?'已按内容约定检查。仍需逐场审稿。':'仅作草稿。未提供完整的篇幅基准和剧情证据，不代表内容已验收。',
   '只算玩家沿途读到的场景、命中的条件文字、选后正文和尾声。汉字逐字计，连续英文或数字计一单位。选项、提示、得失、章末和回望另查。','',
+  ...(floor?['每条路线的正文下限为 '+floor+'。','']:[]),
   '不同按键路径 '+hit.size+'，触发选项 '+picks.size+'/'+options.length+'，条件文字 '+echoes.size+'/'+countEcho+'，可达结局条目 '+seenEnds.size+'/'+endings.length+'。各条目可能只差局部文字。',
   '声明用例正文最短 / 平均 / 最长为 '+range(sizes)+'，选后正文合计为 '+range(amounts)+'。','',
   ...(ex?['逐条路径的篇幅界限由结构推算，按键示例可复现最短和最长值。没有逐字审读所有排列。','','| 范围 | 最短 | 最长 | 最短示例 | 最长示例 |','|---|---:|---:|---|---|',...lens.map((x,i)=>'| '+(i===n?'全篇':'第'+(i+1)+'章')+' | '+x.lo+' | '+x.hi+' | '+x.path+' | '+x.long+' |')]:['未计算全部路径的字数范围。']),
