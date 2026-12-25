@@ -1,0 +1,16 @@
+.DS_Store
+node_modules/
+*.bundle
+*.log
+.env
+.env.*
+!.env.example
+private/
+work/
+out/
+release/
+artifacts/
+coverage/
+*.pdf
+__pycache__/
+*.pyc

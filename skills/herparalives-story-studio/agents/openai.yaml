@@ -1,0 +1,13 @@
+interface:
+  display_name: 她的平行人生 · 原创互动故事
+  short_description: 从一句灵感或自主选题出发，创作全新的多路线互动故事，直接生成试玩版
+  default_prompt: 请用 $herparalives-story-studio 为「她的平行人生」原创一篇全新的互动故事，自主选题，直接写到所有主要结局，给我能打开试玩的完整版和故事馆数据。
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
