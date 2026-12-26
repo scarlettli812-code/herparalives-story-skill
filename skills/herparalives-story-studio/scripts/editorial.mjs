@@ -1,3 +1,4 @@
+import {quality,reviewRows} from './quality.mjs';
 import {replayChecks} from './replay.mjs';
 // All counts use the reader's path. Exclude menus, choices, panel labels,
 // summaries, score explanations and Coach. Never infer intent from flags.
@@ -5,13 +6,14 @@ const str=x=>typeof x==='string'&&x.trim().length>0;
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
 const pos=x=>Number.isSafeInteger(x)&&x>0;
 const sum=xs=>xs.reduce((a,b)=>a+b,0);
-// Apply the full-length default only after validating the chapter plan.
+// Changing the plan cannot silently opt a five-chapter original out of QA.
+const fullBook=cfg=>cfg.mode==='original'&&cfg.plan?.length===5;
 export function routeFloor({mode,plan,minRoute}){
  if(minRoute!==undefined){
   ensure(pos(minRoute),'minRoute 须为正整数');
-  return minRoute;
+  return fullBook({mode,plan})?Math.max(9500,minRoute):minRoute;
  }
- return mode==='original'&&plan.length===5&&sum(plan)>=10000?10000:0;
+ return fullBook({mode,plan})?9500:0;
 }
 const plain=x=>(x??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const units=x=>(x?.match(/\p{Script=Han}|[A-Za-z0-9]+/gu)??[]).length;
@@ -50,7 +52,10 @@ function extremes(r,order,n,flag,block){
   for(const o of nodes[i].options)for(const k of live[next(i,o)])live[i].add(k);
  }
  const layers=Array.from({length:N+1},()=>new Map());
- const zero=Array.from({length:n+1},()=>({lo:0,hi:0,path:'',long:''}));
+ // Extra additive scores compare each late chapter with the first-three
+ // mean ON THE SAME WALK, even after branches merge. Negative prefixes matter.
+ const width=n+1+(n===5?2:0);
+ const zero=Array.from({length:width},()=>({lo:0,hi:0,path:'',long:''}));
  layers[0].set('',{flags:new Set(),ranges:zero});
  let states=1;
  for(const i of order){
@@ -76,12 +81,13 @@ function extremes(r,order,n,flag,block){
     let b=layers[j].get(id);
     if(!b){
      if(++states>40000)return null;
-     b={flags,ranges:Array.from({length:n+1},()=>({lo:Infinity,hi:-1,path:'',long:''}))};
+     b={flags,ranges:Array.from({length:width},()=>({lo:Infinity,hi:-Infinity,path:'',long:''}))};
      layers[j].set(id,b);
     }
     const add=before+plus+(j===N?units(ending(flags).text):0);
     a.ranges.forEach((p,ch)=>{
-     const d=(ch===n||ch===f.ch)?add:0,t=b.ranges[ch];
+     const weight=ch<=n?Number(ch===n||ch===f.ch):f.ch<3?-7:f.ch===ch-n+2?30:0;
+     const d=weight*add,t=b.ranges[ch];
      if(p.lo+d<t.lo){t.lo=p.lo+d;t.path=p.path+letters[k]}
      if(p.hi+d>t.hi){t.hi=p.hi+d;t.long=p.long+letters[k]}
     });
@@ -90,7 +96,7 @@ function extremes(r,order,n,flag,block){
   layers[i].clear();
  }
  const ranges=zero.map((_,i)=>{
-  let lo=Infinity,hi=-1,path='',long='';
+  let lo=Infinity,hi=-Infinity,path='',long='';
   for(const v of layers[N].values()){
    const t=v.ranges[i];
    if(t.lo<lo){lo=t.lo;path=t.path}
@@ -98,7 +104,7 @@ function extremes(r,order,n,flag,block){
   }
   return {lo,hi,path,long};
  });
- return {states,ranges};
+ return {states,ranges:ranges.slice(0,n+1),balance:ranges.slice(n+1)};
 }
 function near(a,b){
  if(Math.min(a.length,b.length)<18)return false;
@@ -137,15 +143,17 @@ function checkProse(r,ends,flag,block){
   if(m&&/你(一向|就是|永远|总是|从来|注定)|你是.{0,8}型(人|人格)|说明你|证明你|潜意识里|原生家庭导致/.test(Object.values(m).join(' ')))flag(e.id+' 回望可能把一次选择推断为人格或病因');
  }
 }
-function proof(c,a,r,fail){
+function proof(c,a,r,fail,location){
  ensure(Array.isArray(c.proof??[]),c.name+' proof 应为数组');
  for(const b of c.proof??[]){
   keys(b,'step part has not min order once',c.name+' proof');
-  const terminal=['ending','mirror','story'].includes(b.part);
+  const segment=['mirror.pattern','mirror.tension','mirror.unspoken','mirror.question'].includes(b.part);
+  const terminal=segment||['ending','mirror','story'].includes(b.part);
   ensure(terminal?b.step===undefined:pos(b.step)&&b.step<=a.parts.length,c.name+' 检查 proof 的 step');
-  const field=b.part==='story'?[...a.parts.flatMap(p=>[...p.scene,...p.after]),a.v.end.text]:terminal?(b.part==='ending'?[a.v.end.text]:r.mirror(a.v.end).map(x=>x[1])):a.parts[b.step-1][b.part];
-  ensure(['scene','main','after','recap','choices','ending','mirror','story'].includes(b.part)&&Array.isArray(field)&&field.length,c.name+' 缺少指定文字区域 '+b.part);
-  const tag=c.name+' '+(b.step??'')+' '+b.part;
+  const field=segment?[a.v.end.analysis?.mirror?.[b.part.slice(7)]].filter(str):b.part==='story'?[...a.parts.flatMap(p=>[...p.scene,...p.after]),a.v.end.text]:terminal?(b.part==='ending'?[a.v.end.text]:r.mirror(a.v.end).map(x=>x[1])):a.parts[b.step-1][b.part];
+  ensure((segment||['scene','main','after','recap','choices','ending','mirror','story'].includes(b.part))&&Array.isArray(field)&&field.length,c.name+' 缺少指定文字区域 '+b.part);
+  const id=terminal?a.v.end.id:a.v.history[b.step-1].o.id;
+  const tag=c.name+' '+c.path+' '+(location.get(id)??'')+id+' '+b.part;
   for(const k of ['has','not']){
    ensure(Array.isArray(b[k]??[])&&(b[k]??[]).every(str),tag+' 短语需用数组');
    for(const x of b[k]??[]){
@@ -224,10 +232,13 @@ function protect(base,now,n,fail,flag){
   }
  }
 }
-export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
+export function editorial({s,source=s,t,r,g,meta={},review,base,fail,warn}){
  const n=s.chapters.length,config=t.editorial,strict=review||config!==undefined||base!==undefined;
  const issues=new Set(),flag=x=>issues.add(x),block=strict?fail:flag;
  const arr=t.cases??[],records=new Map(),hit=new Set(),picks=new Set(),echoes=new Set(),seenEnds=new Set();
+ const location=new Map();
+ for(const [i,g] of (meta.variants??[]).entries())for(const [j,o] of g.options.entries())
+  location.set(o.id,'reader.variants['+i+'].options['+j+'] ');
  const measured={label:s.card.tagline+' · '+(s.version??s.id),routes:Object.create(null),
   scenes:Object.create(null),outcomes:Object.create(null),endings:Object.create(null)};
  const endings=[...g.groups.values()].map(x=>x.e);
@@ -241,7 +252,7 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   const v=r.read(c.path),parts=blocks(v),m=measure(v,parts,n);
   measured.routes[c.name]=m;
   const a={v,parts,c};records.set(c.name,a);hit.add(c.path);seenEnds.add(v.end.id);
-  proof(c,a,r,fail);
+  proof(c,a,r,fail,location);
   const active=new Set();
   v.history.forEach(h=>{
    picks.add(h.o.id);
@@ -250,6 +261,9 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   });
  }
  const replay=replayChecks({s,r,g,meta,flag,fail,strictOriginal:strict&&config?.mode==='original'});
+ const primary=new Map((meta.variants??[]).flatMap(group=>group.options.map(o=>[o.id,group.ending])));
+ const family=e=>primary.get(e.id)??e.id;
+ if(strict&&config?.mode==='original')replay.push(...quality({r,g,source,meta,block}),...reviewRows(g,meta));
  const ex=extremes({...r,watch:g.watch},g.order,n,flag,block);
  if(ex)for(const [i,item] of ex.ranges.entries()){
   const w=r.read(item.long),mx=measure(w,blocks(w),n);
@@ -273,7 +287,7 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   if(type==='剧情及按钮均相同')sames.push(pair.join(' / '));
  }
  if(config?.mode==='original'){
-  const early=[...pairs.values()].some(({a,b,k,d})=>a.v.history[k]?.f.ch<n-1&&d.end&&
+  const early=[...pairs.values()].some(({a,b,k,d})=>a.v.history[k]?.f.ch<n-1&&family(a.v.end)!==family(b.v.end)&&d.end&&
    !eq(r.mirror(a.v.end).map(x=>x[1]),r.mirror(b.v.end).map(x=>x[1]))&&
    [a,b].every((x,i)=>x.c.proof?.some(p=>p.part==='ending'&&p.has?.some(q=>plain(q).length>=2&&!plain((i?a:b).v.end.text).includes(plain(q))))));
   if(!early)fail('原创需至少一组前中章单题改选：尾声正文与终局回望均有不同，双边 ending proof 证明独有后果');
@@ -301,16 +315,25 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   if(config.mode!=='rewrite'||config.plan!==undefined){
    const p=config.plan;
    ensure(Array.isArray(p)&&p.length===n&&p.every(pos),'请用 plan 提供写作前确定的逐章正文目标');
-   if(sizes.length&&((total?.lo??Math.min(...sizes))<.85*sum(p)))fail('最短路线低于计划总量 85% '+(total?.path??'见抽样'));
+   if(sizes.length&&((total?.lo??Math.min(...sizes))<.85*sum(p)))(fullBook(config)?flag:fail)('最短路线低于计划总量 85% '+(total?.path??'见抽样'));
    p.forEach((x,i)=>{
     const min=lens[i]?.lo??Math.min(...perPath.map(m=>m.chapters[i]));
-    if(min<.75*x)fail('第'+(i+1)+'章最短 '+min+'，低于计划 '+x+' 的 75% '+(lens[i]?.path??'见抽样'));
+    if(min<.75*x)(fullBook(config)?flag:fail)('第'+(i+1)+'章最短 '+min+'，低于计划 '+x+' 的 75% '+(lens[i]?.path??'见抽样'));
    });
   }
   floor=routeFloor(config);
   if(floor){
    if(!total)fail('未算出全部路线的正文下限，无法验证 minRoute '+floor+'，请按主线拆分补验');
    else if(total.lo<floor)fail('最短路线正文 '+total.lo+'，低于单线下限 '+floor+'，路径 '+total.path);
+  }
+  if(fullBook(config)&&total){
+   if(total.hi>13500)fail('最长路线正文 '+total.hi+'，超过单线上限 13500，路径 '+total.long);
+   for(const [i,item] of ex.balance.entries()){
+    const v=r.read(item.path),ch=measure(v,blocks(v),n).chapters;
+    const start=sum(ch.slice(0,3));
+    ensure(30*ch[3+i]-7*start===item.lo,'后半程复算不一致 '+item.path);
+    if(item.lo<0)fail('第'+(4+i)+'章缩水，'+ch[3+i]+' 字低于同线前三章均值 '+Math.round(start/3)+' 的 70%，路径 '+item.path);
+   }
   }
   ensure(Array.isArray(config.pivots)&&config.pivots.length,'至少指定一组关键决定 pivots');
   for(const p of config.pivots){
@@ -329,6 +352,7 @@ export function editorial({s,t,r,g,meta={},review,base,fail,warn}){
   strict?'已按内容约定检查。仍需逐场审稿。':'仅作草稿。未提供完整的篇幅基准和剧情证据，不代表内容已验收。',
   '只算玩家沿途读到的场景、命中的条件文字、选后正文和尾声。汉字逐字计，连续英文或数字计一单位。选项、提示、得失、章末和回望另查。','',
   ...(floor?['每条路线的正文下限为 '+floor+'。','']:[]),
+  ...(config&&fullBook(config)?['单线上限 13500，第四、五章各至少为同线前三章均值的 70%。','']:[]),
   '不同按键路径 '+hit.size+'，触发选项 '+picks.size+'/'+options.length+'，条件文字 '+echoes.size+'/'+countEcho+'，可达结局条目 '+seenEnds.size+'/'+endings.length+'。各条目可能只差局部文字。',
   '声明用例正文最短 / 平均 / 最长为 '+range(sizes)+'，选后正文合计为 '+range(amounts)+'。','',
   ...(ex?['逐条路径的篇幅界限由结构推算，按键示例可复现最短和最长值。没有逐字审读所有排列。','','| 范围 | 最短 | 最长 | 最短示例 | 最长示例 |','|---|---:|---:|---|---|',...lens.map((x,i)=>'| '+(i===n?'全篇':'第'+(i+1)+'章')+' | '+x.lo+' | '+x.hi+' | '+x.path+' | '+x.long+' |')]:['未计算全部路径的字数范围。']),

@@ -89,19 +89,52 @@ function prose(text,parent=view,cls='body'){
 }
 function moments(v){
  const list=r.timeline(v,meta);
- const featured=list.filter(row=>row.note);
+ // Prefer a turning point to a chronology note. Keep the last tied moment.
+ const byChapter=new Map();
+ for(const row of list){
+  const chapter=v.history[row.index].f.ch;
+  if((row.note||row.longNote)&&row.priority>=(byChapter.get(chapter)?.priority??0))byChapter.set(chapter,row);
+ }
+ const featured=[...byChapter.values()];
  function show(row,parent){
   const b=btn('',()=>edit(row.index),'moment',parent);
   el('span',row.when+'　·　第 '+(row.index+1)+' 次选择　↗','muted',b);
   if(row.note)el('span',row.note,'body',b);
+  if(row.longNote&&row.longNote!==row.note&&(parent!==view||!row.note))el('span',row.longNote,'body',b);
   el('span',row.text,row.note?'muted':'',b);
  }
  p('点一次选择，回到当时重新选。','muted');
  for(const row of featured)show(row,view);
- if(featured.length<list.length){
+ if(meta.longNotes||featured.length<list.length){
   const details=el('details');
   el('summary','查看全部 '+list.length+' 次选择','',details);
   for(const row of list)show(row,details);
+ }
+}
+function comparisons(v){
+ const group=meta.variants?.find(g=>g.options.some(o=>o.id===v.end.id));
+ if(!group)return;
+ const at=v.history.findIndex(h=>h.f.id===group.fork);
+ if(at<0)return;
+ const choices=v.history[at].f.options;
+ const rows=group.options.map(o=>{
+  const offset=choices.findIndex(c=>c.id===o.choiceId);
+  if(offset<0)return;
+  const next=path.slice(0,at)+'ABCD'[offset]+path.slice(at+1);
+  const alt=r.read(next);
+  if(alt.end?.id!==o.id||!alt.history.every((h,i)=>i===at||h.o.id===v.history[i].o.id))return;
+  const scene=alt.end.text.split(/\n+/u).filter(x=>x.trim()).slice(o.after,o.after+o.count);
+  return {next,scene,choice:choices[offset].text};
+ });
+ if(rows.some(x=>!x))return;
+ const d=el('details','','comparison');
+ el('summary',group.label,'',d);
+ for(const row of rows){
+  p((row.next===path?'本次选择 · ':'')+row.choice,'label',d);
+  for(const line of row.scene)p(line,'body',d);
+  if(row.next!==path)btn('沿这个选择重读结局',()=>{
+   backup??={path,mode};path=row.next;goto('end');
+  },'min',d);
  }
 }
 function shortcuts(){
@@ -167,9 +200,11 @@ function draw(){
   section('反复保护的',a?.protected);section('曾经放下的',a?.givenUp);
   if(e.losses?.length){section('这条路的代价',e.losses);section('还没解决的',e.unresolved)}
   btn('听听最后的回望　→',()=>goto('coach'));
+  comparisons(v);
  }else if(mode==='coach'){
-  head('这一段人生','回头看这一路');moments(v);
+  head('这一段人生','回头看这一路');
   for(const [t,x] of r.mirror(v.end)){p(t,'label');p(x,'body')}
+  moments(v);
   btn('再走一次　↻',()=>start());
  }
  const change=(by)=>{size=Math.max(90,Math.min(150,size+by));view.style.fontSize=size+'%'};

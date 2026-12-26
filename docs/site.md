@@ -1,5 +1,9 @@
 # 主站接口核对
 
+使用 Node 24，在本工具仓库根目录执行 `SITE_ROOT=/path/to/site bash tools/smoke.sh`。或在作品导出命令中提供 `--reader reader.json --site /path/to/site --ts`，再用 `node tools/verify-reader.mjs story.json tests.json release/play.html chronology.json routes.json /path/to/site reader.json` 测试。时间表与预设可以用 - 占位。验证器对照导出目录下 JSON、TS 的数据字面量和可信模板，调用真实 storySchema，并逐条对照 journey。不会执行输入 HTML 或生成的 TS。只运行离线检查时报告中的 storySchema 与 journey 为 false。
+
+接入只取 release 下的展开文件。离线试玩的长评、局部对照、改选还原和阅读进度不会随故事数据改变主站界面。
+
 只读对照 [herparalives-v2 的 efe28662](https://github.com/y1234567x-source/herparalives-v2/tree/efe28662bc67f02eb58f7383a274a2d509c315fb)。以下结论限该提交。每次接入前核对目标分支和 schema。
 
 | 代码 | 接入时的注意事项 |

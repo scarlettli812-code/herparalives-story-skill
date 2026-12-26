@@ -23,7 +23,7 @@ function main(){
    if(o.outcome&&o.outcome!==o.reason)lines.push(o.outcome);
   }
   lines.push('尾声　'+v.end.title,v.end.text,'回头看这一路');
-  for(const row of r.timeline(v,meta))if(row.note)lines.push(row.when+'　'+row.text+'\n'+row.note);
+  for(const row of r.timeline(v,meta))if(row.note||row.longNote)lines.push(row.when+'　'+row.text+'\n'+(row.note??row.longNote));
   for(const [title,text] of r.mirror(v.end))lines.push(title+'\n'+text);
  }
  writeFileSync(out,'\uFEFF'+lines.join('\n\n')+'\n',{flag:'wx'});

@@ -79,7 +79,7 @@ export function replayChecks({s,r,g,meta,flag,fail,strictOriginal=false}){
   const hasEarlyTP=reachableFormal.some(e=>(e.analysis?.turningPoints??[]).some(tp=>(choiceChapter.get(tp.choiceId)??lastCh)<lastCh));
   if(!hasEarlyTP)block('终局回望只引用末章选择，缺少前中章行动呼应');
  }
- if(options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值');
+ if(!strictOriginal&&options.every(o=>o.direction==='up'))flag('全部选项均为 up。检查代价是否在实际情节里发生，主站可能显示分值');
  if(meta.when){
   const missing=r.nodes.filter(f=>!Object.hasOwn(meta.when,f.id));
   if(missing.length)flag('时间表未覆盖 '+missing.map(f=>f.id).join('、')+'，使用章名');
@@ -97,6 +97,7 @@ export function replayChecks({s,r,g,meta,flag,fail,strictOriginal=false}){
  const duplicates=new Map();
  for(const [line,group] of copies)if(group.size>1)duplicates.set([...group].join('、'),line.slice(0,16));
  for(const [group,first] of duplicates)flag('长段复用 '+group+'「'+first+'…」核实共享条件');
+ const family=new Map((meta.variants??[]).flatMap(g=>g.options.map(v=>[v.id,g.ending])));
  const ends=new Map(s.endings.map(e=>[e.id,e]));
  for(const location of g.finalChoiceConflicts??[])block('末次改选仍命中同一结局：'+location);
  results.push('','按相同前情可切换的末次决定核对。第一屏指首段前 60 个字，收束指尾段最后 60 个字。','');
@@ -113,6 +114,7 @@ export function replayChecks({s,r,g,meta,flag,fail,strictOriginal=false}){
    const pa=paragraphs(items[a].text).map(clean).filter(Boolean);
    const setA=new Set(pa);
    for(let b=a+1;b<items.length;b++){
+    if(family.has(items[a].id)&&family.get(items[a].id)===family.get(items[b].id))continue;
     const pb=paragraphs(items[b].text).map(clean).filter(Boolean);
     const shared=new Set(pb.filter(x=>setA.has(x))).size;
     const denom=Math.max(pa.length,pb.length);

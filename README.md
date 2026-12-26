@@ -4,11 +4,11 @@
 
 **开始创作**　让创作助手读取 [SKILL.md](skills/herparalives-story-studio/SKILL.md) 和它指向的参考资料，或把整个 [herparalives-story-studio](skills/herparalives-story-studio) 目录交给支持该格式的工具，保留目录结构。可以直接发这句话。
 
-> 给她的平行人生写一篇全新的女性互动故事。其他由你决定，给我完整试玩版、手机顺读稿和网站故事数据。
+> 给她的平行人生写一篇全新的女性互动故事。其他由你决定，给我完整试玩版。
 
 也可以加一个具体处境，如“台风天，全镇的婚席都挤到了她家的小饭馆”。只给一个主题也能写。用户明确要求改写、评审或接站时再进入对应流程。
 
-五章原创长篇按每位读者实际走到的路线验收。计划合计一万字及以上时，最短路线默认也要达到一万字。短篇、样稿或另有字数约定的作品见[篇幅设置](skills/herparalives-story-studio/references/reading.md)。
+v0.3.0 默认只交付一份试玩成品。五章原创每条路线以 10,000–12,000 字为目标，验收范围 9,500–13,500。后两章分别至少为同线前三章平均的 70%。[脚本验收](skills/herparalives-story-studio/references/qa.md)处理可计算的问题，[独立审稿](skills/herparalives-story-studio/references/review.md)核对现场、角色和回望，最多两轮定向返修。每篇自行决定分歧点和结局数量。
 
 ## 在电脑上试跑
 
@@ -30,14 +30,27 @@ node "$STUDIO/scripts/manuscript.mjs" work/rain/story.json AAA,BBB work/rain/rea
 
 | 文件 | 用途 |
 |---|---|
-| story.json | 故事唯一正文来源。选择、回响、尾声、回望都在其中 |
+| story.json | 标准故事源稿，含主结局的完整正文和回望 |
+| reader.json | 全选项 longNotes，可选局部对照 variants，详见[格式](skills/herparalives-story-studio/references/release.md) |
 | tests.json | 章节预期、单题改选、必须出现与禁止串入的经历、各章篇幅目标 |
 | chronology.json、routes.json | 可选。事件时间与补充评语、快速进入某段前情的入口，留在本地 |
 | play.html、手机 TXT | 从同一份正文导出的交互书和指定路线顺读稿 |
 | audit.md、reading.json | 编辑复读清单、逐屏记录和可复现的最短最长路线 |
-| 故事 ID.ts | 传入主站 storySchema.parse 的候选模块，需在目标工程再验证和登记 |
+| release/story.json、故事 ID.ts | 同一份展开后的主站数据，剥离本地评语和导航。接入用其中一份 |
 
-新稿放在被忽略的 `work/` 下。将示例命令的路径替换为新作品目录，把 `editorial.mode` 设为 `original`，填入自己的章节计划和情节证据。详见[创作与复读](skills/herparalives-story-studio/references/replay.md)、[读量与用例格式](skills/herparalives-story-studio/references/reading.md)、[站点核对](docs/site.md)、[变更记录](CHANGELOG.md)。
+### 测试局部对照与标准导出
+
+第二个小样故意使用三章、每次二选、仅一个主结局有局部场景。运行以下命令即可同时生成带对照的试玩页与不含私有字段的 JSON、TS。
+
+```bash
+STUDIO=skills/herparalives-story-studio
+node examples/with-variants.mjs work/mixed
+node "$STUDIO/scripts/story.mjs" work/mixed/story.json --reader work/mixed/reader.json --test work/mixed/tests.json --review --out work/mixed/release --ts
+```
+
+在封面输入 AAA 看局部对照，BAA 看独立结局。仅有新版试玩页时，用 `node "$STUDIO/scripts/story.mjs" play.html --out site` 即可取出标准 JSON 和 TS。手边有已装依赖的可信主站目录时，在导出命令后追加 `--site "$SITE_ROOT"`，或执行 `SITE_ROOT=/path/to/trusted/site bash tools/smoke.sh`。后者还核对两种导出文件和主站行程逻辑，不需要把主站代码放进这里。
+
+新稿放在被忽略的 `work/` 下。完整原创使用第二个命令示例，替换为新作品目录，把 `editorial.mode` 设为 `original`，填入自己的章节计划和情节证据。详见[创作与复读](skills/herparalives-story-studio/references/replay.md)、[读量与用例格式](skills/herparalives-story-studio/references/reading.md)、[站点核对](docs/site.md)、[变更记录](CHANGELOG.md)。
 
 工作流只用仓库自造的小样。小说全文、个人素材、生成页和审读结果留在仓库外。仓库分支的变化不会更新已安装的副本，也不会向主站发布内容。
 

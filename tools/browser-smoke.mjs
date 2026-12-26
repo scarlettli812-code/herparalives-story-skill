@@ -6,14 +6,15 @@ import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {compile} from '../skills/herparalives-story-studio/scripts/variants.mjs';
 import {buildHTML} from '../skills/herparalives-story-studio/scripts/export.mjs';
 import {engine} from '../skills/herparalives-story-studio/scripts/runtime.mjs';
 import {companion} from '../skills/herparalives-story-studio/scripts/replay.mjs';
 import {story,dates,routes} from '../examples/rain.mjs';
 
-const [src,code='AAA',dateFile,routeFile]=process.argv.slice(2);
+const [src,code='AAA',dateFile,routeFile,readerFile]=process.argv.slice(2);
 const json=p=>p&&p!=='-'?JSON.parse(readFileSync(p,'utf8').replace(/^\uFEFF/,'')):undefined;
-const sample=json(src)??structuredClone(story);
+const {story:sample,offline}=compile(json(src)??structuredClone(story),json(readerFile));
 if(!src){
  // Stress multiple conditional paragraphs and a long uninterrupted line.
  sample.chapters[0].forks[0].options[0].sets.push('wind','dog');
@@ -24,12 +25,14 @@ if(!src){
 }
 const r=engine(sample);
 const extras=companion(r,src?json(dateFile):dates,src?json(routeFile):routes);
+Object.assign(extras.meta,offline);
 const v=r.read(code);
 if(!v.end)throw Error('请提供一条完整的选择序列');
 const alternate=code.slice(0,-1)+(code.endsWith('A')?'B':'A');
 const other=r.read(alternate);
 const expected={code,heading:v.end.title,other:other.end?.title,echo:v.history.map(x=>x.echo.length),
- notes:r.timeline(v,extras.meta).map(x=>x.note).filter(Boolean)};
+ panel:offline.variants?.some(g=>g.options.some(o=>o.id===v.end.id))??false,
+ notes:r.timeline(v,extras.meta).flatMap(x=>[x.note,x.longNote]).filter(Boolean)};
 const serialize=data=>JSON.stringify(data).replaceAll('<','\\u003c');
 function verify(html,expected){
  const result=document.getElementById('result');
@@ -75,6 +78,14 @@ function verify(html,expected){
    choose(key);
   }
   check(view.querySelector('h1').textContent===expected.heading,'incorrect ending');
+  const panel=view.querySelector('details.comparison');
+  check(!!panel===expected.panel,'conditional comparison visibility');
+  if(panel){
+   panel.querySelector('summary').click();fit();
+   click('沿这个选择重读结局');
+   check(view.querySelector('h1').textContent!==expected.heading,'local change failed');
+   click('返回改选前');check(view.querySelector('h1').textContent===expected.heading,'local restore failed');
+  }
   click('听听最后的回望');
   for(const note of expected.notes)check(view.textContent.includes(note),'missing timeline note');
   const before=view.textContent;

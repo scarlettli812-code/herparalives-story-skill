@@ -2,8 +2,11 @@
 // Node 18+, no external dependencies. Only reads JSON inputs and bundled resources.
 import {readFileSync as read, writeFileSync, mkdirSync, existsSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {compile} from './variants.mjs';
 import {editorial} from './editorial.mjs';
-import {buildHTML} from './export.mjs';
+import {buildHTML,fromPreview} from './export.mjs';
 import {companion} from './replay.mjs';
 import {engine} from './runtime.mjs';
 const errors=new Set(),notes=new Set();
@@ -43,27 +46,27 @@ function shape(s,t){
  if(s.id.length>100)fail('主站存档的故事 ID 最长 100 个字符');
  if(s.version!=null)check(str(s.version),'version 必须为字符串');
  if(s.access!=null)check(['free','unlock','paid'].includes(s.access),'access 非法');
- if(s.inspiredBy!==undefined){texts(s.inspiredBy,'person note','inspiredBy');check(strings(s.inspiredBy.sources),'检查 inspiredBy.sources')}
+ if(s.inspiredBy!==undefined){fields(s.inspiredBy,'person note sources','inspiredBy');texts(s.inspiredBy,'person note','inspiredBy');check(strings(s.inspiredBy.sources),'检查 inspiredBy.sources')}
  if(s.kind==='inspired'&&!s.inspiredBy?.sources?.length)warn('核实真实原型与来源，审阅前暂缓发布');
  if(s.disclaimer!==undefined){
-  texts(s.disclaimer,'text','disclaimer');
+  fields(s.disclaimer,'text virtualInstitutions','disclaimer');texts(s.disclaimer,'text','disclaimer');
   if(s.disclaimer.virtualInstitutions!==undefined)check(typeof s.disclaimer.virtualInstitutions==='boolean','虚构机构标记应为布尔值');
  }
  if(s.qa!==undefined){
   check(isObj(s.qa)&&strings(s.qa.testCriteria??[])&&strings(s.qa.counterExamples??[]),'qa 非法');
-  optionalText(s.qa,'reviewer date','qa');
+  fields(s.qa,'reviewer date testCriteria counterExamples','qa');optionalText(s.qa,'reviewer date','qa');
  }
  if(s.person!==undefined){
   check(isObj(s.person),'person 需要对象');
-  optionalText(s.person,'ageRange state stage occupation','person');
+  fields(s.person,'ageRange state stage occupation relations fixedFacts','person');optionalText(s.person,'ageRange state stage occupation','person');
  }
 
- texts(s.card,'name tagline theme question','card');optionalText(s.card,'portrait','card');
+ fields(s.card,'name tagline theme question portrait intensity minutes','card');texts(s.card,'name tagline theme question','card');optionalText(s.card,'portrait','card');
  check(['轻','中','重'].includes(s.card.intensity)&&Number.isInteger(s.card.minutes)&&s.card.minutes>0,'检查卡片时长和强度');
  if((s.person?.state??'').length>40)fail('person.state 超过 40 个字符');
  if(!s.person?.ageRange||!s.person?.occupation||!(s.person?.state||s.person?.stage))warn('翻面人物资料未齐');
  for(const k of ['relations','fixedFacts'])if(s.person?.[k]!==undefined)check(strings(s.person[k]),'检查 person.'+k);
- texts(s.situation,'who wants','situation');
+ fields(s.situation,'who wants resources constraints','situation');texts(s.situation,'who wants','situation');
  for(const k of ['resources','constraints'])check(strings(s.situation[k]),'检查 situation.'+k);
  check(isObj(t),'检查测试文件');
  fields(t,'layout categories cases pairs keep editorial','tests');
@@ -129,9 +132,9 @@ function shape(s,t){
   if(a!==undefined){
    check(isObj(a)&&strings(a.protected??[])&&strings(a.givenUp??[])&&Array.isArray(a.turningPoints??[]),e.id+' 检查 analysis');
    const cited=new Set();
-   for(const p of a.turningPoints??[]){texts(p,'choiceId note',e.id);check(choiceIds.has(p.choiceId),e.id+' 引用未知选项 '+p.choiceId);unique(cited,p.choiceId,e.id+' 重复引用的转折')}
+   for(const p of a.turningPoints??[]){fields(p,'choiceId note',e.id);texts(p,'choiceId note',e.id);check(choiceIds.has(p.choiceId),e.id+' 引用未知选项 '+p.choiceId);unique(cited,p.choiceId,e.id+' 重复引用的转折')}
    fields(a,'givenUp mirror protected turningPoints',e.id);
-   if(a.mirror!==undefined)texts(a.mirror,'pattern tension unspoken question',e.id+'.mirror');
+   if(a.mirror!==undefined){texts(a.mirror,'pattern tension unspoken question',e.id+'.mirror');fields(a.mirror,'pattern tension unspoken question',e.id+'.mirror')}
    visible.push(...(a.protected??[]),...(a.givenUp??[]),...(a.turningPoints??[]).map(x=>x.note),...Object.values(a.mirror??{}));
   }
  }
@@ -140,7 +143,9 @@ function shape(s,t){
 }
 // Collapse only histories indistinguishable to the ending selector. Recover facts
 // guaranteed on every incoming history by intersection, and possible echoes by union.
-function explore(s,t,r,review) {
+function explore(s,t,r,review,source,variants=[]) {
+ const parent=new Map(variants.flatMap(g=>g.options.map(v=>[v.id,g.ending])));
+ const primary=variants.length?engine(source):r;
  const {nodes,next,ending}=r,N=nodes.length,stack=new Set(),seen=new Set(),order=[];
  const edges=nodes.map((f,i)=>f.options.map(o=>next(i,o)));
  function dfs(i){
@@ -194,7 +199,9 @@ function explore(s,t,r,review) {
   for(const item of hits)matched.add(item.id);
   if(hits.length>1)(review?fail:warn)(v.path+' 同时满足多个正式结局 '+hits.map(x=>x.id).join('、'));
   v.ends.add(e.id);total+=v.count;lengths.add(v.path.length);
-  v.tail=e.id;
+  // A smaller scene must never reroute a reader into a different main ending.
+  v.tail=parent.get(e.id)??e.id;
+  if(variants.length&&primary.ending(v.fl).id!==v.tail)fail(v.path+' 局部变体遗漏或改变主结局 '+primary.ending(v.fl).id);
   const g=groups.get(e.id)??{e,count:0n,path:v.path,common:new Set(v.always)};
   g.count+=v.count;for(const id of g.common)if(!v.always.has(id))g.common.delete(id);groups.set(e.id,g);
  }
@@ -238,7 +245,7 @@ function explore(s,t,r,review) {
   if(v.ends.size>1)last=Math.max(last,v.path.length+1);
  }
  if(root.ends.size===1)warn('所有路线进入同一结局，请审阅结尾前的差异');
- else if(last<Math.min(...lengths)-1)warn('主结局最迟在第 '+last+' 题已确定，请查看后续重要决定如何兑现');
+ else if(last<Math.min(...lengths)-1)warn('结局条目最迟在第 '+last+' 题已确定，请查看后续重要决定如何兑现');
  const lastChapterOnly=lastChapter>0&&!endsBeforeLast&&entryTails.size===1;
  return {finals,finalChoiceConflicts,lastChapterOnly,order,watch,total,groups,lengths:[...lengths].sort((a,b)=>a-b),states,last,questions:questions.size,patterns:patterns.size};
 }
@@ -289,7 +296,7 @@ function cases(t,r,graph){
 }
 function report(s,t,g,test,r,ed){
  const lines=['# 《'+s.card.tagline+'》路径检查','',
-  '结构推算共 '+g.total+' 条选择序列，合并为 '+g.states+' 个计算状态。每条路径的选择数可能为 '+g.lengths.join('、')+'。可达 '+g.groups.size+' 个结局条目、'+g.patterns+' 版终局回望、'+g.questions+' 道终局问题。'+(g.last?'最迟到第 '+g.last+' 题，主结局已经确定。':'主结局没有分化。'),
+  '结构推算共 '+g.total+' 条选择序列，合并为 '+g.states+' 个计算状态。每条路径的选择数可能为 '+g.lengths.join('、')+'。可达 '+g.groups.size+' 个结局条目、'+g.patterns+' 版终局回望、'+g.questions+' 道终局问题。'+(g.last?'最迟到第 '+g.last+' 题，结局条目已经确定。':'结局条目没有分化。'),
   '','结构推算只覆盖当前图与结局条件。正文对照仅覆盖列出的用例，未测试真人感受、存档、登录、正式网页或付费。','',
   ...ed.lines,'## 结局依据','','| 结局 | 选择序列数 | 示例 | 所有进入路径共有的选项 ID |','|---|---:|---|---|'];
  for(const [id,gp] of g.groups){
@@ -310,12 +317,17 @@ function report(s,t,g,test,r,ed){
  }
  return lines.join('\n')+'\n';
 }
-function main(){
+async function main(){
  const argv=process.argv.slice(2),src=argv.shift();
- if(!src||src==='--help'){console.log('node story.mjs story.json [--test tests.json] [--timeline chronology.json] [--routes routes.json] [--review] [--baseline source.json] [--metrics new.json] [--out empty_directory] [--ts]');return}
- let timeline,routes,testFile,out,baseFile,metrics,review=false,ts=false;
+ if(!src||src==='--help'){console.log('node story.mjs play.html --out site [--site trusted_site_root]\nnode story.mjs story.json [--reader reader.json] [--site trusted_site_root] [--test tests.json] [--timeline chronology.json] [--routes routes.json] [--review] [--baseline source.json] [--metrics new.json] [--out empty_directory] [--ts]');return}
+ let timeline,routes,reader,site,testFile,out,baseFile,metrics,review=false,ts=false;
  while(argv.length){
   const x=argv.shift();
+  if(x==='--reader'||x==='--site'){
+   check(argv.length&&!argv[0].startsWith('--'),x+' 缺路径');
+   if(x==='--reader')reader=load(argv.shift());else site=argv.shift();
+   continue;
+  }
   if(x==='--timeline'||x==='--routes'){
    check(argv.length&&!argv[0].startsWith('--'),x+' 缺文件名');
    if(x==='--timeline')timeline=load(argv.shift());else routes=load(argv.shift());
@@ -332,22 +344,44 @@ function main(){
   if(x==='--out')out=argv.shift();else testFile=argv.shift();
  }
  check(!ts||out,'--ts 必须与 --out 同用');
- const s=load(src),t=testFile?load(testFile):{};shape(s,t);
+ const preview=/\.html?$/iu.test(src);
+ if(preview){
+  check(out&&!review&&!testFile&&!metrics&&!reader&&!timeline&&!routes&&!baseFile,'试玩页仅支持 --out、--ts 和 --site。内容验收请使用源稿');
+  ts=true;
+ }
+ const source=preview?fromPreview(read(src,'utf8')):load(src),t=testFile?load(testFile):{};
+ shape(source,reader===undefined?t:{...t,keep:[]});
+ const {story:s,offline}=compile(source,reader);
+ if(reader!==undefined)shape(s,t);
  const r=engine(s),extras=companion(r,timeline,routes);
- const g=explore(s,t,r,review||t.editorial!==undefined||!!baseFile),test=cases(t,r,g);
- const ed=errors.size?null:editorial({s,t,r,g,meta:extras.meta,review,base:baseFile?load(baseFile):undefined,fail,warn});
+ Object.assign(extras.meta,offline);
+ const g=explore(s,t,r,preview||review||t.editorial!==undefined||!!baseFile,source,offline.variants),test=cases(t,r,g);
+ if(preview)for(const e of s.endings)if(!e.fallback&&!e.analysis?.mirror)fail(e.id+' 缺少完整回望');
+ const ed=preview||errors.size?null:editorial({s,source,t,r,g,meta:extras.meta,review,base:baseFile?load(baseFile):undefined,fail,warn});
  for(const msg of errors)console.error('错误 · '+msg);
  for(const msg of notes)console.error('复核 · '+msg);
  check(!errors.size,'有 '+errors.size+' 个错误，未导出');
- const md=report(s,t,g,test,r,ed);
- if(metrics)writeFileSync(metrics,JSON.stringify(ed.measured,null,2)+'\n',{encoding:'utf8',flag:'wx'});
- console.log(ed.summary);
- console.log(md.split('\n')[2]+' 声明用例 '+test.picks.length+' 个，改选对照 '+test.pairs.length+' 组。');
- if(!out)return;
+ if(site){
+  // Only an explicitly supplied, trusted checkout can execute code.
+  const {storySchema}=await import(pathToFileURL(resolve(site,'lib/story-schema.ts')).href);
+  storySchema.parse(s);
+  console.log('主站 storySchema 校验通过');
+ }
+ let md;
+ if(!preview){
+  md=report(s,t,g,test,r,ed);
+  if(metrics)writeFileSync(metrics,JSON.stringify(ed.measured,null,2)+'\n',{encoding:'utf8',flag:'wx'});
+  console.log(ed.summary);
+  console.log(md.split('\n')[2]+' 声明用例 '+test.picks.length+' 个，改选对照 '+test.pairs.length+' 组。');
+  if(!out)return;
+ }
  if(existsSync(out))check(readdirSync(out).length===0,'请换用空的输出目录，保留已有版本');else mkdirSync(out,{recursive:true});
  const save=(name,data)=>writeFileSync(join(out,name),data,{encoding:'utf8',flag:'wx'});
- const html=buildHTML(s,extras);
- save('play.html',html);save('audit.md',md);save('reading.json',JSON.stringify(ed.measured,null,2)+'\n');
+ save('story.json',JSON.stringify(s,null,2)+'\n');
+ if(preview)console.log('已从试玩页导出标准数据。未重做内容验收。');
+ else{
+  save('play.html',buildHTML(s,extras));save('audit.md',md);save('reading.json',JSON.stringify(ed.measured,null,2)+'\n');
+ }
  if(ts)save(s.id+'.ts','import { storySchema } from "../../lib/story-schema.ts";\n\nexport const story = storySchema.parse('+JSON.stringify(s,null,2)+');\n');
 }
-try{main()}catch(e){console.error(e.message);process.exitCode=1}
+try{await main()}catch(e){console.error(e.message);process.exitCode=1}

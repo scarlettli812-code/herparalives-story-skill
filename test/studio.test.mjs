@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs'
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {prepare,addComparison} from '../examples/with-variants.mjs';
 import {story,checks,dates,routes} from '../examples/rain.mjs';
 import {engine} from '../skills/herparalives-story-studio/scripts/runtime.mjs';
 import {routeFloor} from '../skills/herparalives-story-studio/scripts/editorial.mjs';
@@ -19,13 +20,13 @@ function run(name,args){
 function fixture(t,change=()=>{},review=true){
  const folder=mkdtempSync(join(tmpdir(),'story-')),out=join(folder,'out');
  t.after(()=>rmSync(folder,{recursive:true,force:true}));
- const data=structuredClone({story,checks,dates,routes});
- change(data.story,data.checks,data.dates,data.routes);
+ const data=structuredClone({story,checks,dates,routes,reader:{}});
+ change(data.story,data.checks,data.dates,data.routes,data.reader);
  const paths={};
  for(const [key,val] of Object.entries(data)){
   paths[key]=join(folder,key+'.json');writeFileSync(paths[key],JSON.stringify(val));
  }
- const args=[paths.story,'--timeline',paths.dates,'--routes',paths.routes,'--out',out,'--ts'];
+ const args=[paths.story,'--reader',paths.reader,'--timeline',paths.dates,'--routes',paths.routes,'--out',out,'--ts'];
  if(review)args.push('--test',paths.checks,'--review');
  const result=run('story.mjs',args);
  return {...result,args,out,paths,data,read:file=>readFileSync(join(out,file),'utf8')};
@@ -146,45 +147,17 @@ test('prose proof detects inverted or repeated events even if all phrases are pr
 });
 
 function original(t,mutate){
- return fixture(t,(s,c,d,n)=>{
-  c.editorial.mode='original';
-  s.chapters[0].coach={achievement:'先往高处听。',relationship:'先看棚里人。'};
-  s.chapters[1].coach={stability:'再垫一层。',freedom:'留着原声。',relationship:'先问过再录。',self:'先停一下。'};
-  s.chapters[2].coach={stability:'收进袋子。',relationship:'一起回听。'};
-  s.chapters[2].forks[0].echoes.push(
-   {ifFlag:'lift',text:'布角还搭在罩子上。'},
-   {ifFlag:'stay',text:'耳朵还嗡嗡响。'},
-   {ifFlag:'ask',text:'蔡叔笑着点了点头。'},
-   {ifFlag:'mute',text:'带子中间静了一拍。'}
-  );
-  s.endings=[
-   {...s.endings[0],id:'box_roof',requires:['roof','wrap'],text:'第一段雨停了。\n\n第二段屋檐滴水。\n\n第三段她收好磁带。'},
-   {...s.endings[0],id:'box_crowd',requires:['crowd','wrap'],text:'第一段凳子排齐了。\n\n第二段老蔡关了灯。\n\n第三段她在袋上写日期。'},
-   {...s.endings[1],id:'ear_roof',requires:['roof','play'],text:'第一段梁上还在滴水。\n\n第二段老蔡戴反耳机。\n\n第三段两人听完闷雷。'},
-   {...s.endings[1],id:'ear_crowd',requires:['crowd','play'],text:'第一段红胶布还粘着。\n\n第二段老蔡听见台步。\n\n第三段棚子空了下来。'},
-   s.endings.at(-1)
-  ];
-  for(const e of s.endings.slice(0,-1)){
-   const early=e.requires[0];e.analysis=structuredClone(e.analysis);
-   e.analysis.turningPoints.unshift({choiceId:early,note:early==='roof'?'她把话筒举上梁。':'她把话筒留在凳下。'});
-   e.analysis.mirror.pattern+=(early==='roof'?'从梁上开始。':'从凳下开始。');
-  }
-  c.cases=[
-   {name:'梁上',path:'AAA',ending:'box_roof',proof:[{step:1,part:'after',has:['扶住梯子']},{step:2,part:'main',has:['话筒罩'],not:['咳嗽']},{part:'ending',has:['屋檐滴水']}]},
-   {name:'凳子',path:'BAA',ending:'box_crowd',proof:[{step:2,part:'main',has:['咳嗽'],not:['话筒罩']},{part:'ending',has:['凳子排齐']}]},
-   {name:'回放',path:'AAB',ending:'ear_roof'},
-   {name:'等雨',path:'BBB',ending:'ear_crowd'}
-  ];
-  c.pairs=[['梁上','凳子'],['梁上','回放']];
-  mutate(s,c,d,n);
+ return fixture(t,(s,c,d,n,extra)=>{
+  prepare(s,c,extra);
+  mutate(s,c,d,n,extra);
  });
 }
-test('full-length original defaults do not affect excerpts, short plans or rewrites',()=>{
+test('five-chapter original bounds cannot be bypassed by shrinking plans',()=>{
  const plan=[2050,2100,2200,2150,2300];
  const full={mode:'original',plan};
- assert.equal(routeFloor(full),10000);
- assert.equal(routeFloor({...full,plan:Array(5).fill(2000)}),10000);
- assert.equal(routeFloor({...full,plan:[1999,2000,2000,2000,2000]}),0);
+ assert.equal(routeFloor(full),9500);
+ assert.equal(routeFloor({...full,plan:Array(5).fill(2000)}),9500);
+ assert.equal(routeFloor({...full,plan:[1999,2000,2000,2000,2000]}),9500);
  assert.equal(routeFloor({...full,plan:[6000,6000]}),0);
  assert.equal(routeFloor({...full,minRoute:9500}),9500);
  assert.equal(routeFloor({mode:'excerpt',plan}),0);
@@ -240,14 +213,14 @@ test('strict original blocks missing coach dims, dead flags, last-chapter-only e
  assert(!copyEnd.ok);assert.match(copyEnd.log,/末次改选结局正文重合过高/);
 });
 test('an earlier decision can select a different last chapter by next alone',t=>{
- const f=original(t,s=>{
+ const f=original(t,(s,c,d,n,extra)=>{
   const last=s.chapters[2].forks[0],low=structuredClone(last);
-  low.id='low_last';
+  low.id='low_last';low.scenes=['老蔡在晒谷坪找回了那盘带子。'];
   s.chapters[2].forks.push(low);
   for(const o of s.chapters[1].forks[1].options)o.next=low.id;
   last.echoes=last.echoes.filter(e=>['roof','lift','stay'].includes(e.ifFlag));
   low.echoes=low.echoes.filter(e=>['crowd','ask','mute'].includes(e.ifFlag));
-  for(const o of low.options){o.id+='_low';o.sets=[o.id]}
+  for(const o of low.options){o.id+='_low';o.sets=[o.id];extra.longNotes[o.id]=o.reason}
   for(const e of s.endings.filter(e=>!e.fallback)){
    const [early,late]=e.requires;
    const choice=early==='crowd'?late+'_low':late;
@@ -293,4 +266,154 @@ test('automatically resume exact result and chapter, preserve cover, reset on ne
  ui.click('翻开下一章');ui.click('回到封面');ui.click('继续上次进度');assert.equal(ui.state().path,'A');
  ui.click('回到封面');ui.click('认识');ui.click('走进这段人生');
  ui=open();ui.click('继续上次进度');assert.equal(ui.state().path,'');assert.equal(ui.state().mode,'read');
+});
+function withVariants(t,mutate=()=>{}){
+ return original(t,(s,c,d,n,extra)=>{
+  addComparison(s,c,extra);
+  mutate(s,c,extra);
+ });
+}
+test('only matching endings have a local comparison, switching preserves other choices and can be undone',t=>{
+ const f=withVariants(t);assert(f.ok,f.log);
+ const html=f.read('play.html'),ui=reader(html);
+ ui.go('BAA');assert(!ui.view.text.includes('听听两种录法'));
+ ui.click('回到封面');ui.go('AAA');assert(ui.view.text.includes('听听两种录法'));
+ assert(ui.view.text.includes('蓝布')&&ui.view.text.includes('电平针'));
+ ui.click('沿这个选择重读结局');assert.equal(ui.state().path,'ABA');
+ ui.click('听听最后');assert(ui.view.text.includes('指针抵在红格'));
+ assert(!ui.view.text.includes('蓝布'));ui.click('返回改选前');
+ assert.equal(ui.state().path,'AAA');assert.equal(ui.state().mode,'end');
+ ui.click('听听最后');const text=ui.view.text;
+ assert(text.indexOf('蓝布露出的一角')<text.indexOf('第 1 次选择'));
+ assert(text.includes('查看全部 3 次选择')&&text.includes(f.data.reader.longNotes.lift));
+ assert(!text.includes(f.data.reader.longNotes.stay));
+ const plain=original(t,()=>{});assert(plain.ok,plain.log);
+ const simple=reader(plain.read('play.html'));simple.go('AAA');
+ assert(!simple.view.tree.some(x=>x.className==='comparison'));
+});
+test('expanded site files survive an independent structural check and carry no offline fields',t=>{
+ const f=withVariants(t);assert(f.ok,f.log);
+ const raw=f.read('story.json'),s=JSON.parse(raw),ts=f.read(s.id+'.ts');
+ assert.equal(s.endings.length,6);
+ assert(!s.endings.some(e=>e.id==='box_roof'));
+ assert.equal(ts.split('storySchema.parse(')[1].slice(0,-3),raw.trimEnd());
+ for(const x of ['longNotes','variants','birthday','leads','听听两种录法',f.data.reader.longNotes.lift])assert(!raw.includes(x));
+ for(const e of s.endings.filter(e=>!e.fallback)){
+  for(const k of ['pattern','tension','unspoken','question'])assert(e.analysis.mirror[k].trim());
+ }
+ assert.deepEqual(engine(s).read('AAA').end.requires,['roof','wrap','lift']);
+ assert.equal(engine(s).read('ABA').end.text.split('\n\n')[2],'电平针打到红格，停在那里。');
+ const ret=run('story.mjs',[join(f.out,'story.json')]);assert(ret.ok,ret.log);
+ assert.match(f.read('audit.md'),/主结局 4，展开后正式结局 5/);
+ assert.match(f.read('audit.md'),/box_thunder · ABA · stay/);
+});
+test('variant triggers, distinct scenes, complete mirrors and field-specific evidence are checked before output',t=>{
+ const invalid=[
+  [(_s,_c,g)=>g.options.pop(),/对照标题或局部选项/],
+  [(_s,_c,g)=>g.options[0].flag='stay',/独占标记/],
+  [(_s,_c,g)=>g.options[0].text=g.options[1].text,/场面重复/],
+  [(_s,_c,g)=>g.options[0].mirror.unspoken=' ',/专属 unspoken/],
+  [(_s,_c,g)=>g.options[1].after=80,/超出段落/],
+  [(_s,_c,g)=>g.options[0].mirror.unspoken='你还记得那根指针抵在红格上。',/box_cloth mirror.unspoken 串入 红格/],
+  [(s)=>delete s.endings[0].analysis.mirror.question,/mirror.question/],
+  [(s)=>s.birthday={},/未识别字段 birthday/],
+  [(s)=>s.card.leads={},/未识别字段 leads/],
+  [(s)=>s.chapters[1].forks[0].options[0].next='end',/去向一致/],
+  [(_s,_c,g)=>g.options[1].losses=[],/box_thunder 缺少结局字段 losses/]
+ ];
+ for(const [mutate,re] of invalid){
+  const f=withVariants(t,(s,c,x)=>mutate(s,c,x.variants[0]));
+  assert(!f.ok);assert.match(f.log,re);assert(!existsSync(f.out));
+ }
+});
+test('strict originals require notes for every option, actual down and the full trade-off in every ordinary ending',t=>{
+ const f=original(t,(s,c,d,n,x)=>{
+  const e=s.endings[1];delete e.losses;delete e.unresolved;
+  e.analysis.protected=[];e.analysis.givenUp=[];
+  s.chapters[2].forks[0].options[1].direction='up';
+  delete x.longNotes.play;delete x.longNotes.mute;
+ });
+ assert(!f.ok);assert.match(f.log,/longNotes 缺少选项 mute、play/);
+ assert.match(f.log,/box_crowd 缺少结局字段 protected、givenUp、losses、unresolved/);
+ assert.match(f.log,/至少写一个有实际代价的 down/);
+ assert.match(original(t,(s,c,d,n,x)=>x.longNotes.lift=' ').log,/longNotes 无效记录 lift/);
+ assert.match(original(t,s=>s.chapters[2].forks[0].options[1].deltas.relationship=1).log,/play down 同维不能加分/);
+});
+test('compare same-step fork prose and all main endings, including those with different earlier choices',t=>{
+ const f=original(t,s=>{
+  const [a,b]=s.chapters[1].forks;
+  const text='在工棚外面拎着两袋冰棍的孩子推开门问，墙上的小黑板究竟卖给了哪家人。';
+  a.scenes.push(text+'他伸手。');b.scenes.push(text+'他抬头。');
+  s.endings[0].text+='\n'+text.repeat(4)+'甲';s.endings[1].text+='\n'+text.repeat(4)+'乙';
+ });
+ assert(!f.ok);assert.match(f.log,/同位置支线正文重复率过高 (low \/ high|high \/ low)/);
+ assert.match(f.log,/主结局正文重复率过高 box_roof \/ box_crowd/);
+});
+function book(t,widths,alter=()=>{}){
+ return original(t,(s,c,d,n,extra)=>{
+  const middle=[3,4].map(i=>({
+   id:'ch'+i,title:'第'+i+'章',coachDefault:'章末',coach:{self:'回看现场。'},
+   forks:[{id:'node'+i,scenes:['占位'],prompt:'此刻？',options:['a','b'].map(letter=>({
+    id:letter+i,text:letter+'键',cost:'等车',direction:'up',dimension:'self',reason:'她动身了。',outcome:'出了门。',next:i===3?'node4':'last'
+   }))}]
+  }));
+  for(const fork of s.chapters[1].forks)for(const o of fork.options)o.next='node3';
+  s.chapters.splice(2,0,...middle);
+  for(const [i,ch] of s.chapters.entries())for(const fork of ch.forks){
+   fork.scenes.push(String.fromCodePoint(0x4e00+fork.id.charCodeAt(0)+i).repeat(widths[i]));
+   for(const o of fork.options)extra.longNotes[o.id]??=o.reason;
+  }
+  c.layout=[1,1,1,1,1];c.editorial.plan=Array(5).fill(2400);
+  for(const item of c.cases)item.path=item.path.slice(0,2)+'AA'+item.path[2];
+  alter(s,c);
+ });
+}
+test('five-chapter originals enforce inclusive 9500–13500 on exact extremes, not the plan percentage',t=>{
+ const draft=book(t,Array(5).fill(2000));assert(draft.ok,draft.log);
+ const {lo,hi}=JSON.parse(draft.read('reading.json')).ranges.at(-1);
+ const limit=(target,seen)=>{
+  const size=10000+target-seen;
+  return book(t,Array.from({length:5},(_,i)=>Math.floor(size/5)+Number(i<size%5)));
+ };
+ for(const [bound,seen] of [[9500,lo],[13500,hi]]){
+  const f=limit(bound,seen);assert(f.ok,f.log);
+ }
+ assert.match(limit(9499,lo).log,/低于单线下限 9500/);
+ assert.match(limit(13501,hi).log,/超过单线上限 13500/);
+});
+test('late chapter shrinkage must be measured per walk, including a branch never sampled in tests',t=>{
+ for(const i of [3,4]){
+  const widths=[2150,2150,2150,2150,2150];widths[i]=1100;
+  const short=book(t,widths);
+  assert(!short.ok);assert.match(short.log,new RegExp('第'+(i+1)+'章缩水'));
+ }
+ const f=book(t,[1950,1950,1950,1950,1950],s=>{
+  // No declared case chooses b3. Its extra early prose raises the late-chapter threshold.
+  s.chapters[2].forks[0].options[1].outcome+='雨'.repeat(2900);
+ });
+ assert(!f.ok);assert.match(f.log,/第4章缩水.*路径 [AB]{2}B/);
+ const balanced=book(t,[1950,1950,1950,1950,1950],s=>{
+  s.chapters[2].forks[0].options[1].sets=['wet'];
+  s.chapters[2].forks[0].options[1].outcome+='雨'.repeat(2700);
+  for(const i of [3,4])(s.chapters[i].forks[0].echoes??=[]).push({ifFlag:'wet',text:'灯'.repeat(200)});
+ });
+ assert(balanced.ok,balanced.log);
+});
+test('preview-only export reads inert JSON, strips local metadata and does not accept ambiguous or executable envelopes',t=>{
+ const f=withVariants(t);assert(f.ok,f.log);
+ const folder=join(f.out,'extracted'),book=join(f.out,'copy.html'),html=f.read('play.html');
+ writeFileSync(book,html.replace("'use strict';","throw Error('never run HTML')"));
+ const ret=run('story.mjs',[book,'--out',folder]);assert(ret.ok,ret.log);
+ for(const name of ['story.json','rain-on-tin.ts'])assert.equal(readFileSync(join(folder,name),'utf8'),f.read(name));
+ writeFileSync(book,html+'\n'+html);
+ assert.match(run('story.mjs',[book,'--out',folder+'2']).log,/唯一的试玩数据/);
+ writeFileSync(book,'const {story:s,meta,presets}=process.exit(0);');
+ assert(!run('story.mjs',[book,'--out',folder+'3']).ok);
+});
+test('a variant group cannot cover only some of the routes of its main ending',t=>{
+ const f=withVariants(t,(s,c,x)=>{
+  s.endings[0].requires=['wrap'];s.endings.splice(1,1);
+  s.endings[0].analysis.turningPoints=s.endings[0].analysis.turningPoints.filter(x=>x.choiceId!=='roof');
+ });
+ assert(!f.ok);assert.match(f.log,/局部变体遗漏或改变主结局 box_roof/);
 });

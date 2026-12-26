@@ -58,7 +58,8 @@ export function engine(s) {
     const get=(dict,k)=>dict&&Object.hasOwn(dict,k)?dict[k]:undefined;
     return v.history.map(({f,o},index)=>({
       index, choiceId:o.id, text:o.text, when:get(meta.when,f.id)??f.chapter.title,
-      note:notes.get(o.id)??get(meta.lines,o.id)
+      note:notes.get(o.id)??get(meta.lines,o.id),
+      longNote:get(meta.longNotes,o.id),priority:notes.has(o.id)?2:get(meta.lines,o.id)?1:0
     }));
   }
   return {timeline,labels,nodes,next,byId,ending,fragment,read,mirror,finish,response};
